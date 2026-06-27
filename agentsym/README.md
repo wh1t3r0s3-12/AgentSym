@@ -2,6 +2,8 @@
 
 AgentFlight is a crash-test runtime for tool-using business agents. It runs a production-shaped agent harness against mocked enterprise tools, policies, and business state, then produces replayable runs and aggregate safety stats.
 
+For the product framing, demo boundary, and long-term vision, see [Product Vision](docs/product-vision.md).
+
 ## What Works Now
 
 Current MVP loop:
