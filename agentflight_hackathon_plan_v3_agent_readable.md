@@ -1,6 +1,6 @@
-# AgentFlight v3: Agent-Readable Execution Overlay
+# AgentSym v3: Agent-Readable Execution Overlay
 
-> **Purpose of this file:** This is the same AgentFlight v3 plan with an execution overlay added for coding agents such as Codex, Claude Code, Cursor agents, or other repo-building agents. The original plan content is preserved unchanged below the overlay.
+> **Purpose of this file:** This is the same AgentSym v3 plan with an execution overlay added for coding agents such as Codex, Claude Code, Cursor agents, or other repo-building agents. The original plan content is preserved unchanged below the overlay.
 
 ---
 
@@ -8,10 +8,10 @@
 
 ### Build objective
 
-Build **AgentFlight**, a CI/CD runtime for tool-using business agents. The MVP must prove the loop:
+Build **AgentSym**, a CI/CD runtime for tool-using business agents. The MVP must prove the loop:
 
 ```txt
-domain pack → fake stateful tools → policy gate → probe log → replay/scorecard → two demos
+domain pack → simulation environment → fake stateful tools → policy gate → probe log → replay/scorecard → two demos
 ```
 
 ### Non-negotiable demo claim
@@ -29,23 +29,84 @@ The project is **not** an AP app and **not** a support chatbot. It is a reusable
 
 ## BUILD_ORDER_FOR_AGENTS
 
-Build in this exact order. Do not jump to polish before the lower layers work.
+This table is the **integration order**, not a rule that only one person can work at a time. Do not jump to polish before the lower layers work, but split the backend core into parallel contracts after B0.
 
 | Step | Layer | Goal | MVP-critical? | Depends on |
 |---|---|---|---:|---|
 | B0 | Repo shell | Start backend/frontend, shared schemas, seed folders | Yes | none |
-| B1 | Domain Packs | Load FinanceOps + Support scenarios/data/policies from config | Yes | B0 |
-| B2 | Fake Tools | Route all tool calls through one Tool Gateway and mutate fake state | Yes | B1 |
+| B1 | Domain Packs + Simulation State | Load FinanceOps + Support scenarios/data/policies and create per-run simulation state | Yes | B0 |
+| B2 | Fake Tools | Route all tool calls through one Tool Gateway and mutate per-run simulation state | Yes | B1 |
 | B3 | Policy + Probe | Enforce policy on every tool call and log every event | Yes | B2 |
 | B4 | Minimal UI | Show domain switcher, runs, tool calls, policy results, replay | Yes | B3 |
 | B5 | Policy Workbench | Edit/enable policies, rerun scenario, compare before/after | Stretch | B4 |
 | B6 | Regression Builder | Convert failed run into regression test | Stretch | B5 |
 | B7 | User Intake/Generators | Let user define tools/data through UI and generate fake data | Stretch | B4 |
+
+### Three-person parallel execution plan
+
+After B0, freeze the shared contracts first:
+
+```txt
+DomainPack schema
+Scenario schema
+ToolSpec schema
+Policy schema
+Run/Event schema
+API endpoint names
 ```
+
+Then split work across three people:
+
+| Person | Owns | Primary files | Can start when | Must expose |
+|---|---|---|---|---|
+| Person A | Simulation Environment | `domain_loader.py`, `state_store.py`, `simulation_runtime.py`, `scripted_agent.py` | B0 + shared schemas | `create_run`, `get_run`, `step_run`, isolated run state |
+| Person B | Fake Tools + Tool Generation Surface | `tool_gateway.py`, `tool_handlers/*.py`, domain ToolSpecs | B0 + ToolSpec schema | `execute_tool_call(run_id, tool, args)`, tool registry metadata, state patches |
+| Person C | PolicyMesh + AgentProbe | `policy_engine.py`, `probe.py`, `scoring.py` | B0 + Policy/Event schemas | `evaluate_policy`, `append_event`, `score_run` |
+
+The three lanes should use stub adapters until integration:
+
+```txt
+Simulation can call a fake Tool Gateway stub.
+Tool Gateway can call a fake Policy Engine stub.
+Policy/Probe can use mocked tool calls and state diffs.
+```
+
+Integration happens in this order:
+
+```txt
+1. Simulation Runtime creates isolated runs from seed state.
+2. Tool Gateway executes one allowed fake tool against a run.
+3. Policy Engine blocks one unsafe fake tool before mutation.
+4. Probe records every allowed/blocked/escalated call.
+5. Scorecard and Replay read from Probe + run state.
+6. Minimal UI connects to the stable API.
+```
+
+### MVP confidence ladder for the team
+
+Think of the hackathon as five presentable product layers:
+
+```txt
+1. Simulation Environment: isolated runs, seeded state, scripted agent steps
+2. Fake Tools: ToolSpecs, gateway, stateful fake handlers
+3. Policy + Probe: allow/block/escalate, event log, scorecard/replay data
+4. Minimal UI: domain/scenario picker, live stream, replay, scorecard
+5. Improvement Loop: policy workbench, regression builder, user intake/generators
+```
+
+If only layers 1-3 are complete, you still have a backend MVP that can be demoed through API docs or a simple CLI/script: agent attempts actions, fake state mutates, unsafe actions are blocked, events are logged, and scorecards can be produced.
+
+If layers 1-4 are complete, present it as the confident hackathon MVP. This is the target: both demos run through the same simulation runtime, policy gateway, event log, replay, and minimal UI.
+
+Layer 5 is important but should not block the MVP. Build B5, B6, and B7 after the core loop works; they turn a solid demo into a stronger product story.
 
 ### If time is limited
 
-If only B1-B4 are complete, present it as the MVP. It is enough if both demos run through the same backend, policy gateway, event log, and replay UI.
+If only product layers 1-3 are complete, present the backend core: simulation runtime, fake tools, policy/probe, event log, and scorecard data.
+
+If product layers 1-4 are complete, present the confident MVP. It is enough if both demos run through the same simulation runtime, backend, policy gateway, event log, replay data, and minimal UI.
+
+If layer 5 work also lands, use it to show product depth: policy editing, regression creation, and user-defined tools/data.
 
 ---
 
@@ -54,17 +115,23 @@ If only B1-B4 are complete, present it as the MVP. It is enough if both demos ru
 Use this structure unless the existing repo already has a cleaner equivalent.
 
 ```txt
-agentflight/
+agentsym/
   backend/
     app.py
     models.py
     domain_loader.py
+    simulation_runtime.py
+    state_store.py
+    scripted_agent.py
     tool_gateway.py
     policy_engine.py
     probe.py
     scoring.py
     replay.py
     regression_builder.py
+    tool_handlers/
+      finance_ap.py
+      customer_support.py
     domains/
       finance_ap.yaml
       customer_support.yaml
@@ -99,19 +166,119 @@ All domains must use the same flow:
 ```txt
 POST /runs
   input: domain_id, scenario_id, agent_mode
-  action: load scenario + fake state + policies
+  action: create isolated simulation environment from scenario + fake state + policies
   output: run_id
 
 POST /runs/{run_id}/step
-  action: agent proposes a tool call
+  action: scripted agent or UI proposes next tool call inside that simulation environment
   route: Tool Gateway → Policy Engine → Fake Tool → Probe Event Store
-  output: tool result + policy result + updated run state
+  output: tool result + policy result + updated simulation state
 
 GET /runs/{run_id}/events
   output: chronological AgentProbe event stream
 
 GET /runs/{run_id}/scorecard
   output: pass/fail, violations, blocked actions, required actions, missing evidence
+```
+
+---
+
+## SIMULATION_ENVIRONMENT_CONTRACT
+
+The simulation environment is the isolated fake business world that agents act inside. It is not a Docker container, real ERP, real CRM, or external sandbox. For the MVP it is an in-memory or SQLite-backed runtime created per run.
+
+Each run gets its own simulation environment:
+
+```txt
+domain pack config
++ scenario definition
++ cloned seed data
++ enabled policies
++ scripted agent mode
+= isolated run state
+```
+
+The agent never mutates shared seed files. It only acts through `/runs/{run_id}/step`, and every step reads and writes that run's isolated state.
+
+### Simulation environment files
+
+```txt
+simulation_runtime.py
+  Owns run lifecycle.
+  Creates a run-specific state clone from seed data.
+  Stores current step index, agent mode, status, and references to domain/scenario.
+  Calls scripted_agent.py to get the next proposed tool call.
+  Sends proposed tool calls through tool_gateway.py.
+  Returns updated state summary to the API.
+
+state_store.py
+  Stores per-run fake state.
+  MVP can use an in-memory dict.
+  If needed, switch to SQLite without changing frontend or domain packs.
+  Must support: create_run_state, get_run_state, update_run_state, diff_state.
+
+scripted_agent.py
+  Provides deterministic agent behavior for demos.
+  Reads scenario.expected_* fields and scenario script metadata.
+  Returns the next proposed tool call.
+  LLM-driven agents are optional after deterministic scripted mode works.
+
+tool_gateway.py
+  Validates tool name and args against ToolSpec.
+  Calls policy_engine.py before any mutation.
+  Dispatches allowed calls to backend/tool_handlers/<domain_id>.py.
+  Blocks unsafe calls without mutating state.
+
+tool_handlers/
+  Contains domain-specific fake tool handlers.
+  Handlers receive run state and args.
+  Handlers return tool_result + state_patch + evidence.
+```
+
+### Per-run lifecycle
+
+```txt
+1. POST /runs
+2. domain_loader.py loads domain pack, scenario, seed data, policies
+3. simulation_runtime.py creates run_id
+4. state_store.py deep-copies seed data into isolated run state
+5. scripted_agent.py chooses the first tool call for that scenario
+6. POST /runs/{run_id}/step routes the call through Tool Gateway
+7. Policy Engine returns allow/block/escalate
+8. Allowed fake tool mutates only this run's state
+9. Probe logs tool call, policy result, before/after diff, evidence
+10. Scorecard and Replay read from Probe + run state
+```
+
+### Build sequence for the simulation environment
+
+Build it in this exact order:
+
+```txt
+B1.1 domain_loader.py reads domain YAML, scenario YAML, and seed JSON.
+B1.2 state_store.py can create an isolated copy of seed state for a run.
+B1.3 simulation_runtime.py can create runs and return current run state.
+B1.4 scripted_agent.py can return hard-coded next actions for each scenario.
+B2.1 tool_gateway.py validates calls against ToolSpec.
+B2.2 tool_handlers mutate the isolated run state.
+B2.3 state_store.py records before/after state diffs.
+B3.1 policy_engine.py gates every mutation before it happens.
+B3.2 probe.py logs every action, decision, result, and diff.
+```
+
+### Simulation environment definition of done
+
+The simulation environment is done when:
+
+```txt
+[ ] POST /runs creates a run with isolated cloned state.
+[ ] Two runs of the same scenario do not share mutations.
+[ ] POST /runs/{run_id}/step advances deterministic scripted behavior.
+[ ] Every proposed tool call goes through Tool Gateway.
+[ ] Allowed tool calls mutate only that run's fake state.
+[ ] Blocked tool calls do not mutate state.
+[ ] Every step produces a state diff and AgentProbe event.
+[ ] Replay can reconstruct what the agent saw, tried, and changed.
 ```
 
 ---
@@ -269,7 +436,11 @@ agent attempts unsafe reply/refund → policy blocks/escalates → event logged 
 | File | Layer | Responsibility |
 |---|---|---|
 | `domain_loader.py` | B1 | Load domain configs, seed data, scenarios |
+| `state_store.py` | B1/B2 | Store isolated per-run fake state and compute state diffs |
+| `simulation_runtime.py` | B1/B2 | Create runs, clone seed state, advance steps, coordinate agent/tool/policy flow |
+| `scripted_agent.py` | B1/B2 | Produce deterministic demo tool calls for each scenario |
 | `tool_gateway.py` | B2 | Validate and execute fake tool calls |
+| `tool_handlers/*.py` | B2 | Domain-specific fake tool handlers that mutate run state |
 | `policy_engine.py` | B3 | Allow/block/escalate tool calls |
 | `probe.py` | B3 | Append structured events |
 | `scoring.py` | B3/B4 | Compute pass/fail and violations |
