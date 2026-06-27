@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from domain_loader import get_scenario, list_domains, load_domain
 from models import SimulationJobCreate, WorkerClaimRequest
 from replay import build_replay
-from simulation_runtime import build_agent_context, create_simulation_job, execute_run
+from simulation_runtime import build_agent_context, create_simulation_job, execute_run, run_simulation_job
 from storage import claim_job, compute_stats, get_events as load_events, get_job, get_run as load_run, init_db, list_jobs, list_runs, update_job
 
 app = FastAPI(title="AgentSym", version="0.1.0")
@@ -130,6 +130,14 @@ def get_simulation_job_runs(job_id: str):
 @app.get("/simulation-jobs/{job_id}/stats")
 def get_simulation_job_stats(job_id: str):
     return compute_stats(job_id).model_dump(mode="json")
+
+
+@app.post("/simulation-jobs/{job_id}/run")
+def run_simulation_job_now(job_id: str):
+    try:
+        return run_simulation_job(job_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="job not found") from exc
 
 
 @app.post("/workers/claim-job")
