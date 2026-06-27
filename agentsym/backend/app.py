@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi import HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+import os
 
 from domain_loader import get_scenario, list_domains, load_domain
 from models import SimulationJobCreate, WorkerClaimRequest
@@ -111,6 +112,8 @@ def get_agent_context(run_id: str):
 
 @app.post("/simulation-jobs")
 def post_simulation_job(payload: SimulationJobCreate):
+    if payload.agent_endpoint is None:
+        payload.agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT")
     return create_simulation_job(payload).model_dump(mode="json")
 
 

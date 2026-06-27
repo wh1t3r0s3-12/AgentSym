@@ -107,6 +107,7 @@ export async function createSimulationJob(input: {
   scenario_ids: string[];
   run_count: number;
   injection_mix: Record<string, number>;
+  agent_endpoint?: string | null;
 }): Promise<SimulationJob> {
   return request("/simulation-jobs", {
     method: "POST",

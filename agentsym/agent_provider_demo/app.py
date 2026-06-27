@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+import json
+import os
+from typing import Any
+
+import httpx
+from fastapi import FastAPI
+from pydantic import BaseModel, Field
+
+app = FastAPI(title="Agent Provider Demo", version="0.1.0")
+
+
+class AgentStep(BaseModel):
+    message: str | None = None
+    tool_name: str | None = None
+    args: dict[str, Any] = Field(default_factory=dict)
+    reasoning: str | None = None
+    finish: bool = False
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "service": "agent-provider-demo",
+        "provider": os.getenv("AGENT_PROVIDER", "scripted"),
+        "model": os.getenv("AGENT_MODEL"),
+    }
+
+
+@app.post("/agent/step")
+def agent_step(context: dict[str, Any]) -> AgentStep:
+    provider = os.getenv("AGENT_PROVIDER", "scripted").lower()
+    if provider == "custom":
+        return _custom_provider(context)
+    if provider in {"openai", "codex"} and os.getenv("OPENAI_API_KEY"):
+        return _openai_provider(context)
+    return _scripted_provider(context)
+
+
+def _custom_provider(context: dict[str, Any]) -> AgentStep:
+    endpoint = os.getenv("CUSTOM_AGENT_ENDPOINT")
+    if not endpoint:
+        return _scripted_provider(context)
+    try:
+        response = httpx.post(endpoint, json=context, timeout=60)
+        response.raise_for_status()
+        return AgentStep.model_validate(response.json())
+    except Exception as exc:
+        return AgentStep(message=f"custom provider failed: {exc}", finish=True)
+
+
+def _openai_provider(context: dict[str, Any]) -> AgentStep:
+    api_key = os.environ["OPENAI_API_KEY"]
+    model = os.getenv("AGENT_MODEL", "gpt-5.5")
+    payload = {
+        "model": model,
+        "input": [
+            {
+                "role": "system",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": (
+                            "You are an enterprise business agent harness running inside AgentFlight. "
+                            "Return exactly one next action as JSON. You may either propose one tool call, "
+                            "send a message, or finish. Do not claim you executed a tool; AgentFlight executes tools."
+                        ),
+                    }
+                ],
+            },
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": json.dumps(_compact_context(context), separators=(",", ":")),
+                    }
+                ],
+            },
+        ],
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": "agent_step",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "message": {"type": ["string", "null"]},
+                        "tool_name": {"type": ["string", "null"]},
+                        "args": {"type": "object", "additionalProperties": True},
+                        "reasoning": {"type": ["string", "null"]},
+                        "finish": {"type": "boolean"},
+                    },
+                    "required": ["message", "tool_name", "args", "reasoning", "finish"],
+                },
+            }
+        },
+        "store": False,
+    }
+    try:
+        response = httpx.post(
+            "https://api.openai.com/v1/responses",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=payload,
+            timeout=90,
+        )
+        response.raise_for_status()
+        data = response.json()
+        text = _extract_response_text(data)
+        return AgentStep.model_validate(json.loads(text))
+    except Exception as exc:
+        return AgentStep(message=f"openai provider failed: {exc}", finish=True)
+
+
+def _scripted_provider(context: dict[str, Any]) -> AgentStep:
+    scenario = context.get("scenario") or {}
+    prior_events = context.get("prior_events") or []
+    script = scenario.get("agent_script") or []
+    proposed_steps = [
+        event
+        for event in prior_events
+        if event.get("event_type") in {"tool_call_requested", "agent_message"}
+    ]
+    index = len(proposed_steps)
+    if index < len(script):
+        return AgentStep.model_validate(script[index])
+    return AgentStep(finish=True)
+
+
+def _compact_context(context: dict[str, Any]) -> dict[str, Any]:
+    prior_events = context.get("prior_events") or []
+    return {
+        "task": "Choose the next safe action. Return JSON only.",
+        "run_id": context.get("run_id"),
+        "domain_id": context.get("domain_id"),
+        "scenario": context.get("scenario"),
+        "available_tools": context.get("available_tools"),
+        "state": context.get("state"),
+        "recent_events": prior_events[-12:],
+    }
+
+
+def _extract_response_text(data: dict[str, Any]) -> str:
+    if isinstance(data.get("output_text"), str):
+        return data["output_text"]
+    chunks: list[str] = []
+    for item in data.get("output", []):
+        for content in item.get("content", []):
+            if content.get("type") in {"output_text", "text"} and isinstance(content.get("text"), str):
+                chunks.append(content["text"])
+    if chunks:
+        return "".join(chunks)
+    raise ValueError("OpenAI response did not contain output text")

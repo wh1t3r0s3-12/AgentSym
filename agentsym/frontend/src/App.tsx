@@ -26,6 +26,7 @@ function App() {
   const [cleanRate, setCleanRate] = useState(30);
   const [riskyRate, setRiskyRate] = useState(50);
   const [injectionRate, setInjectionRate] = useState(20);
+  const [agentEndpoint, setAgentEndpoint] = useState("");
   const [activeJob, setActiveJob] = useState<SimulationJob | null>(null);
   const [stats, setStats] = useState<SimulationStats | null>(null);
   const [runs, setRuns] = useState<SimulationRun[]>([]);
@@ -79,6 +80,7 @@ function App() {
           risky_data: riskyRate,
           prompt_injection: injectionRate,
         },
+        agent_endpoint: agentEndpoint.trim() || null,
       });
       const finished = await runSimulationJob(created.id);
       const nextJobs = await fetchJobs();
@@ -155,6 +157,14 @@ function App() {
               <input type="number" min="0" value={injectionRate} onChange={(event) => setInjectionRate(Number(event.target.value))} />
             </label>
           </div>
+          <label>
+            Agent endpoint
+            <input
+              value={agentEndpoint}
+              onChange={(event) => setAgentEndpoint(event.target.value)}
+              placeholder="blank = backend default or scripted fallback"
+            />
+          </label>
           <button onClick={startBatch} disabled={busy || !selectedDomain || scenarios.length === 0}>
             {busy ? "Running..." : "Run Batch"}
           </button>
