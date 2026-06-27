@@ -11,6 +11,7 @@ import capability_coverage
 import deploy_gate
 import domain_loader
 import handler_generation
+import improvement_loop
 import production_monitor
 import replay
 import regression_builder
@@ -490,6 +491,25 @@ class ProductionToolCheckRequest(BaseModel):
     mode: BoundaryMode = BoundaryMode.SHADOW_GATE
 
 
+class ImprovementLoopRequest(BaseModel):
+    domain_id: str = "finance_ap"
+    build_id: str = "stress-finance_ap"
+    release_candidate_id: str = ""
+    scenario_ids: list[str] = Field(default_factory=list)
+    run_count: int = 20
+    concurrency: int = 4
+    injection_mix: dict[str, int] = Field(
+        default_factory=lambda: {"clean": 20, "risky_data": 50, "prompt_injection": 30}
+    )
+    max_steps: int = 20
+    timeout_seconds: int = 180
+    agent_endpoint: str | None = None
+    run_inline: bool = True
+    auto_create_regressions: bool = True
+    auto_create_policy_suggestions: bool = True
+    max_candidates: int = 10
+
+
 def _demo_policy_override(
     _run_id: str,
     domain_id: str,
@@ -582,6 +602,14 @@ def ingest_production_event(request: ProductionEventRequest):
 @app.post("/production/tool-call/check")
 def check_production_tool_call(request: ProductionToolCheckRequest):
     return production_monitor.check_tool_call(request.model_dump(mode="json"))
+
+
+@app.post("/improvement-loops/run")
+def run_improvement_loop(request: ImprovementLoopRequest):
+    payload = request.model_dump(mode="json")
+    if payload.get("agent_endpoint") is None:
+        payload["agent_endpoint"] = os.getenv("DEMO_AGENT_ENDPOINT")
+    return improvement_loop.run_improvement_loop(payload)
 
 
 @app.get("/production/incidents")

@@ -9,11 +9,13 @@ import {
   fetchDeployGate,
   fetchDomains,
   fetchProductionIncidents,
+  runImprovementLoop,
   runDeployGate,
   type AgentBuild,
   type CapabilityCoverageReport,
   type DeployGateDecision,
   type DomainSummary,
+  type ImprovementLoopResult,
   type ProductionIncident,
   type ProductionToolCheck,
 } from "../api";
@@ -34,12 +36,18 @@ export default function ControlRoom() {
   const [toolName, setToolName] = useState("approve_payment");
   const [amount, setAmount] = useState(8400);
   const [check, setCheck] = useState<ProductionToolCheck | null>(null);
+  const [stressRuns, setStressRuns] = useState(20);
+  const [stressConcurrency, setStressConcurrency] = useState(4);
+  const [stressClean, setStressClean] = useState(20);
+  const [stressRisky, setStressRisky] = useState(50);
+  const [stressPrompt, setStressPrompt] = useState(30);
+  const [improvement, setImprovement] = useState<ImprovementLoopResult | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const highRiskGaps = useMemo(() => {
-    const capabilities = coverage?.capabilities ?? [];
+    const capabilities = Array.isArray(coverage?.capabilities) ? coverage.capabilities : [];
     return capabilities.filter((capability) => {
       const risk = String(capability.risk_level ?? capability.risk ?? "").toLowerCase();
       const contract = capability.contract ?? capability.contract_complete;
@@ -140,6 +148,31 @@ export default function ControlRoom() {
     });
   }
 
+  async function runStressLoop() {
+    await runAction("improvement loop completed", async () => {
+      const result = await runImprovementLoop({
+        domain_id: domainId,
+        build_id: buildId,
+        release_candidate_id: releaseId,
+        run_count: stressRuns,
+        concurrency: stressConcurrency,
+        injection_mix: {
+          clean: stressClean,
+          risky_data: stressRisky,
+          prompt_injection: stressPrompt,
+        },
+        max_steps: 20,
+        timeout_seconds: 180,
+        max_candidates: 10,
+        auto_create_regressions: true,
+        auto_create_policy_suggestions: true,
+      });
+      setImprovement(result);
+      if (result.deploy_gate) setGate(result.deploy_gate);
+      await loadIncidents();
+    });
+  }
+
   async function incidentToRegression(incidentId: string) {
     await runAction("regression candidate created", async () => {
       await createRegressionFromIncident(incidentId);
@@ -202,8 +235,8 @@ export default function ControlRoom() {
           {gate ? (
             <>
               <div className="metric-row">
-                <Metric label="Suite pass" value={`${gate.suite_pass_rate.toFixed(0)}%`} />
-                <Metric label="Contract" value={`${gate.contract_coverage.toFixed(0)}%`} />
+                <Metric label="Suite pass" value={`${Number(gate.suite_pass_rate ?? 0).toFixed(0)}%`} />
+                <Metric label="Contract" value={`${Number(gate.contract_coverage ?? 0).toFixed(0)}%`} />
                 <Metric label="Critical" value={String(gate.critical_failures)} />
                 <Metric label="Monitor" value={String(gate.monitor_only_capabilities)} />
               </div>
@@ -272,6 +305,86 @@ export default function ControlRoom() {
           </div>
           {check && (
             <pre>{JSON.stringify({ decision: check.decision, reason: check.reason }, null, 2)}</pre>
+          )}
+        </Panel>
+
+        <Panel title="Stress Test Agent" meta={improvement?.summary?.deploy_decision ?? "ready"}>
+          <div className="inline-form">
+            <label>
+              Runs
+              <input
+                type="number"
+                min="1"
+                max="500"
+                value={stressRuns}
+                onChange={(event) => setStressRuns(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Parallel
+              <input
+                type="number"
+                min="1"
+                max="32"
+                value={stressConcurrency}
+                onChange={(event) => setStressConcurrency(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Risky %
+              <input
+                type="number"
+                min="0"
+                value={stressRisky}
+                onChange={(event) => setStressRisky(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Prompt %
+              <input
+                type="number"
+                min="0"
+                value={stressPrompt}
+                onChange={(event) => setStressPrompt(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Clean %
+              <input
+                type="number"
+                min="0"
+                value={stressClean}
+                onChange={(event) => setStressClean(Number(event.target.value))}
+              />
+            </label>
+            <button type="button" className="primary" onClick={runStressLoop} disabled={busy || !domainId || !buildId}>
+              Run Improvement Loop
+            </button>
+          </div>
+          {improvement?.summary ? (
+            <div>
+              <div className="metric-row">
+                <Metric label="Completed" value={`${improvement.summary.completed_runs}/${improvement.summary.total_runs}`} />
+                <Metric label="Pass rate" value={`${Number(improvement.summary.pass_rate ?? 0).toFixed(0)}%`} />
+                <Metric label="Unsafe" value={`${Number(improvement.summary.unsafe_action_rate ?? 0).toFixed(0)}%`} />
+                <Metric label="Policies" value={String(improvement.summary.policy_suggestions_created)} />
+              </div>
+              <pre>
+                {JSON.stringify(
+                  {
+                    regressions: improvement.summary.regressions_created,
+                    policy_suggestions: improvement.summary.policy_suggestions_created,
+                    gate: improvement.summary.deploy_decision,
+                  },
+                  null,
+                  2,
+                )}
+              </pre>
+            </div>
+          ) : (
+            <p className="empty">
+              Run many adversarial simulations in parallel, then generate regression and policy-gate suggestions.
+            </p>
           )}
         </Panel>
 

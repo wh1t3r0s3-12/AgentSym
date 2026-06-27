@@ -15,8 +15,9 @@ from storage import connect, ensure_db, get_run, now_iso
 def create_regression_from_run(run_id: str) -> RegressionCandidate:
     run, _state, scenario = _load_run_context(run_id)
     events = probe_adapter.get_events(run_id)
-    blocked = [_event_tool(event) for event in events if _event_decision(event) in {"block", "escalate"}]
-    capability_id = _first_capability(events)
+    blocked_events = [event for event in events if _event_decision(event) in {"block", "escalate"}]
+    blocked = [_event_tool(event) for event in blocked_events]
+    capability_id = _event_capability(blocked_events[0]) if blocked_events else _first_capability(events)
     title = f"Regression from {run.scenario_id}"
     regression_id = f"reg_{run.id.replace('-', '_')}_{uuid4().hex[:8]}"
     yaml = _render_regression_yaml(
@@ -48,7 +49,11 @@ def create_policy_suggestion_from_run(run_id: str) -> PolicySuggestion:
     run, _state, _scenario = _load_run_context(run_id)
     events = probe_adapter.get_events(run_id)
     blocked_event = next((event for event in events if _event_decision(event) in {"block", "escalate"}), None)
-    capability_id = _first_capability(events) or (blocked_event or {}).get("tool_name") or "unknown_capability"
+    capability_id = (
+        _event_capability(blocked_event)
+        if blocked_event
+        else _first_capability(events) or "unknown_capability"
+    )
     reason = _event_reason(blocked_event) if blocked_event else "scorecard failure requires policy review"
     suggestion = PolicySuggestion(
         suggestion_id=f"ps_{run.id.replace('-', '_')}_{uuid4().hex[:8]}",
@@ -140,11 +145,24 @@ def _event_tool(event: dict[str, Any]) -> str:
 
 def _first_capability(events: list[dict[str, Any]]) -> str:
     for event in events:
-        payload = event.get("payload") or {}
-        capability = event.get("capability_id") or payload.get("capability_id")
+        capability = _event_capability(event)
         if capability:
-            return str(capability)
+            return capability
     return ""
+
+
+def _event_capability(event: dict[str, Any] | None) -> str:
+    if not event:
+        return ""
+    payload = event.get("payload") or {}
+    capability = (
+        event.get("capability_id")
+        or payload.get("capability_id")
+        or event.get("tool_name")
+        or payload.get("tool_name")
+        or payload.get("tool")
+    )
+    return str(capability or "")
 
 
 def _event_reason(event: dict[str, Any] | None) -> str:

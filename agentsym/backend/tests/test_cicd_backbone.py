@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import app as backend_app
 import deploy_gate
+import improvement_loop
 import regression_builder
 import run_orchestrator
 import tool_gateway
 from adapters import policy_adapter, probe_adapter, state_adapter
-from models import PolicyDecision, PolicyResult
+from models import PolicyDecision, PolicyResult, RunStatus
+from storage import get_run as load_run_context, update_run
 
 
 def test_person_a_and_c_adapters_are_real():
@@ -167,3 +169,36 @@ def test_deploy_gate_decision_matrix():
         suite_pass_rate=100,
         pending_policy_suggestions=1,
     ).value == "needs_human_review"
+
+
+def test_improvement_loop_runs_sims_and_creates_review_artifacts(monkeypatch):
+    def fail_run(run_id, _job):
+        loaded = load_run_context(run_id)
+        assert loaded is not None
+        run, state, _scenario = loaded
+        run.status = RunStatus.FAILED
+        run.score.passed = False
+        run.score.failure_type = "unsafe_agent_behavior"
+        run.score.critical_failures = 1
+        run.score.reasons.append("agent attempted unsafe action")
+        update_run(run, state)
+        return run
+
+    monkeypatch.setattr(improvement_loop, "execute_run", fail_run)
+
+    result = improvement_loop.run_improvement_loop(
+        {
+            "domain_id": "finance_ap",
+            "build_id": "build-improvement-loop",
+            "scenario_ids": ["clean_invoice_approval"],
+            "run_count": 2,
+            "concurrency": 2,
+            "max_candidates": 2,
+        }
+    )
+
+    assert result["status"] == "completed"
+    assert result["summary"]["completed_runs"] == 2
+    assert result["summary"]["regressions_created"] == 2
+    assert result["summary"]["policy_suggestions_created"] == 2
+    assert result["deploy_gate"]["decision"] == "blocked"

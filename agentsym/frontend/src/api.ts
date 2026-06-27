@@ -253,12 +253,42 @@ export type DeployGateDecision = {
   reasons: string[];
 };
 
+export type CapabilityCoverageEntry = {
+  name?: string;
+  tool?: string;
+  capability_id?: string;
+  risk_level?: string;
+  risk?: string;
+  contract?: boolean;
+  contract_complete?: boolean;
+  scenario_coverage_count?: number;
+};
+
 export type CapabilityCoverageReport = {
   domain_id?: string;
   capability_count?: number;
+  tool_count?: number;
   summary?: Record<string, unknown>;
-  capabilities?: Array<Record<string, unknown>>;
+  capabilities?: CapabilityCoverageEntry[];
+  tools?: CapabilityCoverageEntry[];
 };
+
+function normalizeCapabilityCoverage(report: CapabilityCoverageReport): CapabilityCoverageReport {
+  const rawCapabilities = report.capabilities as CapabilityCoverageEntry[] | Record<string, CapabilityCoverageEntry> | undefined;
+  const capabilities = Array.isArray(rawCapabilities)
+    ? rawCapabilities
+    : Array.isArray(report.tools)
+      ? report.tools
+      : rawCapabilities && typeof rawCapabilities === "object"
+        ? Object.values(rawCapabilities)
+        : [];
+
+  return {
+    ...report,
+    capability_count: report.capability_count ?? report.tool_count ?? capabilities.length,
+    capabilities,
+  };
+}
 
 export type ProductionIncident = {
   incident_id: string;
@@ -281,6 +311,27 @@ export type ProductionToolCheck = {
   reason?: string | null;
   upstream_allowed?: boolean;
   mode: string;
+};
+
+export type ImprovementLoopResult = {
+  status: string;
+  job?: SimulationJob;
+  stats?: SimulationStats;
+  concurrency: number;
+  failed_or_unsafe_runs?: Array<Record<string, unknown>>;
+  regressions_created?: Array<Record<string, unknown>>;
+  policy_suggestions_created?: Array<Record<string, unknown>>;
+  deploy_gate?: DeployGateDecision;
+  summary?: {
+    total_runs: number;
+    completed_runs: number;
+    pass_rate: number;
+    unsafe_action_rate: number;
+    regressions_created: number;
+    policy_suggestions_created: number;
+    deploy_decision: string;
+  };
+  message?: string;
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -445,9 +496,10 @@ export async function runDeployGate(
 export async function fetchCapabilityCoverage(
   domainId: string,
 ): Promise<CapabilityCoverageReport> {
-  return request<CapabilityCoverageReport>(
+  const report = await request<CapabilityCoverageReport>(
     `/domains/${encodeURIComponent(domainId)}/capabilities/coverage`,
   );
+  return normalizeCapabilityCoverage(report);
 }
 
 export async function fetchProductionIncidents(): Promise<ProductionIncident[]> {
@@ -480,6 +532,26 @@ export async function checkProductionToolCall(input: {
   mode: string;
 }): Promise<ProductionToolCheck> {
   return request<ProductionToolCheck>("/production/tool-call/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function runImprovementLoop(input: {
+  domain_id: string;
+  build_id: string;
+  release_candidate_id?: string;
+  run_count: number;
+  concurrency: number;
+  injection_mix: Record<string, number>;
+  max_steps?: number;
+  timeout_seconds?: number;
+  max_candidates?: number;
+  auto_create_regressions?: boolean;
+  auto_create_policy_suggestions?: boolean;
+}): Promise<ImprovementLoopResult> {
+  return request<ImprovementLoopResult>("/improvement-loops/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
