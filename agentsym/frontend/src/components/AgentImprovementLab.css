@@ -96,11 +96,8 @@
 }
 
 .gate-preview {
-  display: grid;
-  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.5fr);
-  gap: 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--bg);
   overflow: hidden;
 }
@@ -110,10 +107,8 @@
   flex-direction: column;
   justify-content: center;
   gap: 0.35rem;
-  min-height: 8.75rem;
   padding: 0.85rem 1rem;
   background: var(--bg);
-  border-right: 1px solid var(--border);
 }
 
 .gate-kicker {
@@ -149,62 +144,6 @@
 
 .gate-decision.decision-certified strong {
   color: #16a34a;
-}
-
-.gate-artifact-groups {
-  display: grid;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-}
-
-.gate-tag-group {
-  display: grid;
-  grid-template-columns: 7.8rem 1fr;
-  gap: 0.5rem;
-  align-items: center;
-  padding: 0.48rem 0.7rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--code-bg);
-}
-
-.gate-tag-group:last-child {
-  border-bottom: 0;
-}
-
-.gate-tag-group > span {
-  color: var(--text);
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.gate-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.gate-tags em {
-  min-height: 1.25rem;
-  padding: 0.12rem 0.42rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg);
-  color: var(--text-h);
-  font-size: 0.72rem;
-  font-style: normal;
-  line-height: 1.2;
-}
-
-.gate-tag-group:nth-child(2) .gate-tags em {
-  border-color: #60a5fa;
-  background: #dbeafe;
-  color: #1e3a8a;
-}
-
-.gate-tag-group:nth-child(3) .gate-tags em {
-  border-color: #fde68a;
-  background: #fffbeb;
-  color: #713f12;
 }
 
 .lab-panel {

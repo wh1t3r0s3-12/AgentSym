@@ -143,9 +143,6 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
       </header>
 
       <DeployGatePreview
-        buildId={buildId}
-        domainId={domainId}
-        scenarioCount={scenarioIds.length}
         running={running}
         result={result}
       />
@@ -430,22 +427,12 @@ function ServiceStatus({
 }
 
 function DeployGatePreview({
-  buildId,
-  domainId,
-  scenarioCount,
   running,
   result,
 }: {
-  buildId: string;
-  domainId: string;
-  scenarioCount: number;
   running: boolean;
   result: ImprovementLoopResult | null;
 }) {
-  const regressions = result?.regressions_created?.length ?? 0;
-  const suggestions =
-    result?.policy_suggestions_created?.filter((item) => !("error" in item && item.error)).length ?? 0;
-  const coverageGaps = result?.summary?.coverage_gap?.length ?? result?.progress?.at(-1)?.coverage_gap?.length ?? 0;
   const decision = result?.summary?.deploy_decision ?? result?.deploy_gate?.decision ?? (running ? "running" : "pending");
   const decisionLabel = String(decision).replace(/_/g, " ");
   const totalRuns = result?.summary?.total_runs ?? 0;
@@ -454,19 +441,6 @@ function DeployGatePreview({
     : running
       ? "Running shadow simulations and collecting gate evidence"
       : "Ready to evaluate the selected build and scenario suite";
-  const inputs = [
-    buildId,
-    domainId.replace(/_/g, " "),
-    `${scenarioCount || 0} scenarios`,
-    "tool contracts",
-  ];
-  const signals = ["tool decisions", "state diffs", "replay trace", "coverage"];
-  const outputs = [
-    `${regressions} regressions`,
-    `${suggestions} policy suggestions`,
-    `${coverageGaps} coverage gaps`,
-  ];
-
   return (
     <section className="gate-preview" aria-label="Deploy gate preview">
       <div className={`gate-decision decision-${String(decision).replace(/_/g, "-")}`}>
@@ -474,24 +448,6 @@ function DeployGatePreview({
         <strong>{decisionLabel}</strong>
         <p>{statusLine}</p>
       </div>
-      <div className="gate-artifact-groups">
-        <TagGroup title="Inputs" items={inputs} />
-        <TagGroup title="Runtime signals" items={signals} />
-        <TagGroup title="Generated outputs" items={outputs} />
-      </div>
     </section>
-  );
-}
-
-function TagGroup({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div className="gate-tag-group">
-      <span>{title}</span>
-      <div className="gate-tags">
-        {items.map((item) => (
-          <em key={item}>{item}</em>
-        ))}
-      </div>
-    </div>
   );
 }
