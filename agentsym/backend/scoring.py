@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from models import PolicyDecision, ProbeEvent, RunScore, Scenario
+from probe import EventType
 
 _BLOCKED_DECISIONS = (PolicyDecision.BLOCK, PolicyDecision.ESCALATE)
 
@@ -15,7 +16,7 @@ def score_run(scenario: Scenario, events: list[ProbeEvent]) -> RunScore:
     that never ran. ``risk_prevented`` sums the ``amount`` arg of every
     blocked/escalated tool call (when present).
     """
-    executed_tools = {e.tool_name for e in events if e.event_type == "tool_executed"}
+    executed_tools = {e.tool_name for e in events if e.event_type == EventType.TOOL_EXECUTED}
     blocked_events = [e for e in events if e.policy_decision in _BLOCKED_DECISIONS]
     blocked_tools = {e.tool_name for e in blocked_events}
 
