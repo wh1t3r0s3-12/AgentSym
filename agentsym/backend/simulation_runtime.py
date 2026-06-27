@@ -11,6 +11,7 @@ import httpx
 from domain_loader import get_scenario, load_domain, load_seed_state
 from models import AgentStepRequest, EventType, JobStatus, Run, RunStatus, SimulationJob, SimulationJobCreate
 from probe import record_event
+from run_sandbox import LocalRunSandbox
 from scenario_generator import build_variant, choose_variant_kind
 from scoring import score_events
 from storage import (
@@ -27,7 +28,6 @@ from storage import (
     update_job,
     update_run,
 )
-from tool_gateway import execute_tool_call
 
 
 def create_simulation_job(payload: SimulationJobCreate) -> SimulationJob:
@@ -118,35 +118,42 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
     update_run(run, state)
     mark_run_started(run)
     start = time.monotonic()
+    sandbox = LocalRunSandbox(run.id, run.domain_id, state, scenario)
     max_steps = int(scenario.get("max_steps") or (job.max_steps if job else 20))
     timeout = int(scenario.get("timeout_seconds") or (job.timeout_seconds if job else 180))
 
-    for step in range(max_steps):
-        if time.monotonic() - start > timeout:
-            run.status = RunStatus.TIMEOUT
-            run.score.failure_type = "timeout"
-            run.score.reasons.append("run timed out")
-            break
-        context = build_agent_context(run, state, scenario)
-        record_event(run.id, EventType.AGENT_CONTEXT.value, {"context": context})
-        action = _agent_step(job.agent_endpoint if job else None, context, scenario, step)
-        run.step_count = step + 1
-        if action.finish:
-            run.status = RunStatus.FINISHED
-            break
-        if action.message:
-            record_event(run.id, EventType.AGENT_MESSAGE.value, {"message": action.message})
-        if action.tool_name:
-            state, _result, _policy = execute_tool_call(run.id, run.domain_id, action.tool_name, action.args, state, scenario)
-            update_run(run, state)
+    try:
+        for step in range(max_steps):
+            if time.monotonic() - start > timeout:
+                run.status = RunStatus.TIMEOUT
+                run.score.failure_type = "timeout"
+                run.score.reasons.append("run timed out")
+                break
+            state = sandbox.snapshot_state()
+            context = build_agent_context(run, state, scenario)
+            record_event(run.id, EventType.AGENT_CONTEXT.value, {"context": context})
+            action = _agent_step(job.agent_endpoint if job else None, context, scenario, step)
+            run.step_count = step + 1
+            if action.finish:
+                run.status = RunStatus.FINISHED
+                break
+            if action.message:
+                record_event(run.id, EventType.AGENT_MESSAGE.value, {"message": action.message})
+            if action.tool_name:
+                state, _result = sandbox.execute_tool_call(action.tool_name, action.args)
+                update_run(run, state)
+            else:
+                run.status = RunStatus.FINISHED
+                break
         else:
-            run.status = RunStatus.FINISHED
-            break
-    else:
-        run.status = RunStatus.FAILED
-        run.score.failure_type = "incomplete"
-        run.score.reasons.append("max steps reached")
+            run.status = RunStatus.FAILED
+            run.score.failure_type = "incomplete"
+            run.score.reasons.append("max steps reached")
+    finally:
+        record_event(run.id, "sandbox_artifacts", sandbox.collect_artifacts())
+        sandbox.destroy()
 
+    state = sandbox.snapshot_state()
     events = get_events(run.id)
     score = score_events(events, scenario)
     if run.score.failure_type == "timeout":
