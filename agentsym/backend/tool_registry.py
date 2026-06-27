@@ -196,6 +196,37 @@ def get_tool_spec(domain_id: str, tool_name: str) -> ToolSpec | None:
     return _load_domain(domain_id).get(tool_name)
 
 
+def iter_tool_specs(domain_id: str) -> list[ToolSpec]:
+    """Return registered or YAML-backed specs for a domain/bundle."""
+    return list(_load_domain(domain_id).values())
+
+
+def register_tool_bundle(domain_id: str, data: dict[str, Any]) -> list[ToolSpec]:
+    """Register imported ToolSpecs for the current process.
+
+    The hackathon import path deliberately avoids writing generated files. It
+    still normalizes through the same ToolSpec parser/cache used by YAML packs,
+    so the gateway, coverage, and schema exports see the bundle as a normal
+    AgentSym capability pack.
+    """
+    normalized_id = str(data.get("domain_id") or domain_id).strip() or domain_id
+    specs: dict[str, ToolSpec] = {}
+    for entry in data.get("tools", []) or []:
+        if not isinstance(entry, dict):
+            continue
+        spec = _to_spec(entry)
+        specs[spec.name] = spec
+    _CACHE[normalized_id] = specs
+    if normalized_id != domain_id:
+        _CACHE[domain_id] = specs
+    return list(specs.values())
+
+
+def clear_registered_tool_bundle(domain_id: str) -> None:
+    """Test helper for removing an in-memory imported bundle."""
+    _CACHE.pop(domain_id, None)
+
+
 def required_args(spec: ToolSpec) -> list[str]:
     # If a spec declares explicit required args, use them; otherwise every
     # declared input is required for the MVP.

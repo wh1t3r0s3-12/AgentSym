@@ -98,6 +98,7 @@ Quick health checks:
 ```bash
 curl http://127.0.0.1:8010/health
 curl http://127.0.0.1:9000/health
+curl http://127.0.0.1:9000/tools/list
 ```
 
 Expected provider health in Claude mode:
@@ -140,3 +141,34 @@ Response:
 ```
 
 The agent proposes actions. AgentFlight executes or blocks tools.
+
+## Customer-Owned Tool Boundary
+
+The provider also exposes a demo customer tool boundary:
+
+- `GET /tools/list`: MCP-shaped tool descriptors for import.
+- `POST /tools/call`: provider-owned executor that AgentSym can proxy to.
+
+AgentSym can onboard and smoke-check this boundary with one command:
+
+```bash
+cd agentsym/backend
+python -m scripts.onboard_agent_boundary \
+  --bundle support_provider \
+  --server-url http://127.0.0.1:9000
+```
+
+Or through the backend API:
+
+```bash
+curl -X POST http://127.0.0.1:8010/v1/agent-boundaries/onboard \
+  -H "content-type: application/json" \
+  -d '{
+    "bundle_id": "support_provider",
+    "server_url": "http://127.0.0.1:9000"
+  }'
+```
+
+The response includes registered capabilities, export URLs, and connection
+checks. See `docs/tool-boundary-integration.md` for the full observe, shadow,
+and enforce flow.

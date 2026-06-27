@@ -262,7 +262,7 @@ def _capability_contract(tool_name: str, source: str, inputs: dict[str, Any], ef
             "Block and route to human review when evidence is missing, invalid, unsafe, or policy-blocked.",
             "Return a structured error and leave fake state unchanged on validation failure.",
         ],
-        "monitoring_modes": ["observe", "policy_gate", "state_diff", "audit_log"],
+        "monitoring_modes": ["simulate", "observe", "shadow_gate", "enforce"],
     }
 
 
@@ -292,6 +292,8 @@ def _production_mapping(
         "permissions": [f"imported.{source}.{operation_id or 'tool'}.simulate"],
         "data_classification": "imported_tool_schema",
         "external_side_effects": effects or ["none - fake read-only simulation"],
+        "source_type": source,
+        "source_ref": operation_id,
         "notes": "Imported mapping targets the isolated simulation layer; production adapters require separate review.",
     }
 
@@ -391,7 +393,8 @@ def import_openai_tools(
         function = item.get("function") if isinstance(item, dict) else None
         if not isinstance(function, dict):
             raise ToolImportError("OpenAI tool entries must include function")
-        name = _slugify(str(function.get("name") or "tool"))
+        external_name = str(function.get("name") or "tool")
+        name = _slugify(external_name)
         tool_description = str(function.get("description") or "")
         params = function.get("parameters") if isinstance(function.get("parameters"), dict) else {}
         risk_level = _infer_risk(name, tool_description)
@@ -403,6 +406,7 @@ def import_openai_tools(
                 risk_level=risk_level,
                 domain_id=_slugify(domain_id),
                 source="openai",
+                operation_id=external_name,
             )
         )
     return _domain_data(domain_id, description, tools)
@@ -421,7 +425,8 @@ def import_mcp_tools(
     for item in tools_payload:
         if not isinstance(item, dict):
             raise ToolImportError("MCP tool entries must be objects")
-        name = _slugify(str(item.get("name") or "tool"))
+        external_name = str(item.get("name") or "tool")
+        name = _slugify(external_name)
         tool_description = str(item.get("description") or "")
         annotations = item.get("annotations") if isinstance(item.get("annotations"), dict) else {}
         risk_level = _infer_risk(name, tool_description, annotations=annotations)
@@ -434,6 +439,7 @@ def import_mcp_tools(
                 risk_level=risk_level,
                 domain_id=_slugify(domain_id),
                 source="mcp",
+                operation_id=external_name,
             )
         )
     return _domain_data(domain_id, description, tools)

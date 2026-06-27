@@ -52,8 +52,109 @@ def init_db() -> None:
               event_type TEXT NOT NULL,
               payload TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS tool_bundles (
+              bundle_id TEXT PRIMARY KEY,
+              source_type TEXT NOT NULL,
+              source TEXT NOT NULL,
+              options TEXT NOT NULL,
+              description TEXT NOT NULL,
+              toolspec TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
             """
         )
+
+
+def upsert_tool_bundle(
+    bundle_id: str,
+    source_type: str,
+    source: Any,
+    options: dict[str, Any],
+    description: str,
+    toolspec: dict[str, Any],
+) -> dict[str, Any]:
+    ts = now_iso()
+    record = {
+        "bundle_id": bundle_id,
+        "source_type": source_type,
+        "source": source,
+        "options": options,
+        "description": description,
+        "toolspec": toolspec,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    with connect() as conn:
+        existing = conn.execute(
+            "SELECT created_at FROM tool_bundles WHERE bundle_id = ?",
+            (bundle_id,),
+        ).fetchone()
+        created_at = existing["created_at"] if existing else ts
+        conn.execute(
+            """
+            INSERT INTO tool_bundles
+              (bundle_id, source_type, source, options, description, toolspec, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(bundle_id) DO UPDATE SET
+              source_type = excluded.source_type,
+              source = excluded.source,
+              options = excluded.options,
+              description = excluded.description,
+              toolspec = excluded.toolspec,
+              updated_at = excluded.updated_at
+            """,
+            (
+                bundle_id,
+                source_type,
+                json.dumps(source),
+                json.dumps(options),
+                description,
+                json.dumps(toolspec),
+                created_at,
+                ts,
+            ),
+        )
+    record["created_at"] = created_at
+    return record
+
+
+def get_tool_bundle(bundle_id: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM tool_bundles WHERE bundle_id = ?",
+            (bundle_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return _tool_bundle_row(row)
+
+
+def list_tool_bundles() -> list[dict[str, Any]]:
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM tool_bundles ORDER BY updated_at DESC",
+        ).fetchall()
+    return [_tool_bundle_row(row) for row in rows]
+
+
+def delete_tool_bundle(bundle_id: str) -> bool:
+    with connect() as conn:
+        cursor = conn.execute("DELETE FROM tool_bundles WHERE bundle_id = ?", (bundle_id,))
+    return cursor.rowcount > 0
+
+
+def _tool_bundle_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "bundle_id": row["bundle_id"],
+        "source_type": row["source_type"],
+        "source": json.loads(row["source"]),
+        "options": json.loads(row["options"]),
+        "description": row["description"],
+        "toolspec": json.loads(row["toolspec"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
 
 
 def insert_job(job: SimulationJob) -> SimulationJob:
@@ -172,8 +273,13 @@ def mark_run_finished(run: Run) -> None:
 
 
 def get_run(run_id: str) -> tuple[Run, dict[str, Any], dict[str, Any]] | None:
-    with connect() as conn:
-        row = conn.execute("SELECT payload, state, scenario FROM runs WHERE id = ?", (run_id,)).fetchone()
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT payload, state, scenario FROM runs WHERE id = ?", (run_id,)).fetchone()
+    except sqlite3.OperationalError as exc:
+        if "no such table" in str(exc):
+            return None
+        raise
     if not row:
         return None
     return (

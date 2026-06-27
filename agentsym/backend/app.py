@@ -12,12 +12,13 @@ import domain_loader
 import handler_generation
 import replay
 import run_orchestrator
+import tool_boundary
 import tool_gateway
 import tool_importers
 import tool_registry
 from adapters import backend_mode as get_backend_modes
 from adapters import policy_adapter, probe_adapter
-from models import ScorecardResult, SimulationJobCreate, WorkerClaimRequest
+from models import BoundaryEndpoint, BoundaryMode, ScorecardResult, SimulationJobCreate, WorkerClaimRequest
 from replay import build_replay
 from scripts import generate_toolspec
 from simulation_runtime import build_agent_context, create_simulation_job, execute_run, run_simulation_job
@@ -53,6 +54,7 @@ app.add_middleware(
 @app.on_event("startup")
 def startup():
     init_db()
+    tool_boundary.load_persisted_tool_bundles()
 
 
 @app.get("/health")
@@ -126,6 +128,45 @@ class ToolSpecImportRequest(BaseModel):
     description: str = ""
 
 
+class ToolBundleImportRequest(BaseModel):
+    bundle_id: str
+    source_type: str
+    source: Any
+    description: str = ""
+    options: dict[str, Any] = Field(default_factory=dict)
+    persist: bool = True
+
+
+class ToolBoundaryOnboardRequest(BaseModel):
+    bundle_id: str
+    server_url: str
+    source_type: str = "mcp"
+    tool_list_path: str = "/tools/list"
+    tool_call_path: str = "/tools/call"
+    description: str = ""
+    options: dict[str, Any] = Field(default_factory=dict)
+    test_call: dict[str, Any] | None = None
+    run_id: str | None = None
+    live_check: bool = True
+
+
+class ToolBundleCheckRequest(BaseModel):
+    test_call: dict[str, Any] | None = None
+    run_id: str | None = None
+    mode: BoundaryMode = BoundaryMode.OBSERVE
+    context: dict[str, Any] = Field(default_factory=dict)
+    live_check: bool = True
+
+
+class BoundaryToolCallRequest(BaseModel):
+    bundle_id: str
+    tool_name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    mode: BoundaryMode = BoundaryMode.SIMULATE
+    boundary: BoundaryEndpoint | dict[str, Any] | str | None = None
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
 @app.post("/toolspecs/import")
 def import_toolspecs(request: ToolSpecImportRequest):
     fmt = request.format.strip().lower()
@@ -146,6 +187,93 @@ def import_toolspecs(request: ToolSpecImportRequest):
         "toolspec": data,
         "yaml": tool_importers.render_imported_toolspec_yaml(data),
     }
+
+
+@app.post("/v1/tool-bundles/import")
+def import_tool_bundle(request: ToolBundleImportRequest):
+    try:
+        return tool_boundary.import_tool_bundle(
+            request.bundle_id,
+            request.source_type,
+            request.source,
+            description=request.description,
+            options=request.options,
+            persist=request.persist,
+        )
+    except (ValueError, tool_importers.ToolImportError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/v1/agent-boundaries/onboard")
+def onboard_agent_boundary(request: ToolBoundaryOnboardRequest):
+    try:
+        return tool_boundary.onboard_agent_boundary(
+            request.bundle_id,
+            request.server_url,
+            source_type=request.source_type,
+            tool_list_path=request.tool_list_path,
+            tool_call_path=request.tool_call_path,
+            description=request.description,
+            options=request.options,
+            test_call=request.test_call,
+            run_id=request.run_id,
+            live_check=request.live_check,
+        )
+    except (ValueError, tool_importers.ToolImportError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/v1/tool-bundles")
+def list_tool_bundles():
+    return tool_boundary.list_tool_bundles()
+
+
+@app.get("/v1/tool-bundles/{bundle_id}")
+def get_tool_bundle(bundle_id: str):
+    bundle = tool_boundary.get_tool_bundle(bundle_id)
+    if bundle is None:
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found")
+    return bundle
+
+
+@app.post("/v1/tool-bundles/{bundle_id}/check")
+def check_tool_bundle(bundle_id: str, request: ToolBundleCheckRequest):
+    result = tool_boundary.check_tool_bundle_connection(
+        bundle_id,
+        test_call=request.test_call,
+        run_id=request.run_id,
+        mode=request.mode,
+        context=request.context,
+        live_check=request.live_check,
+    )
+    if result["status"] == "not_registered":
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found")
+    return result
+
+
+@app.get("/v1/tool-bundles/{bundle_id}/capabilities")
+def get_tool_bundle_capabilities(bundle_id: str):
+    capabilities = tool_registry.list_tools(bundle_id)
+    if not capabilities:
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found")
+    return capabilities
+
+
+@app.get("/v1/tool-bundles/{bundle_id}/coverage")
+def get_tool_bundle_coverage(bundle_id: str):
+    if not tool_registry.list_tools(bundle_id):
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found")
+    return capability_coverage.build_capability_coverage(bundle_id)
+
+
+@app.get("/v1/tool-bundles/{bundle_id}/export")
+def export_tool_bundle(bundle_id: str, format: str = "openai"):
+    if not tool_registry.list_tools(bundle_id):
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found")
+    try:
+        return tool_registry.export_schema(bundle_id, format)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 class CapabilityPackGenerateRequest(BaseModel):
@@ -257,6 +385,20 @@ class ToolCallRequest(BaseModel):
 def tool_call(run_id: str, request: ToolCallRequest):
     result = tool_gateway.execute_tool_call(
         run_id, request.domain_id, request.tool, request.args, dry_run=request.dry_run
+    )
+    return result.model_dump(mode="json")
+
+
+@app.post("/v1/runs/{run_id}/tool-boundary")
+def boundary_tool_call(run_id: str, request: BoundaryToolCallRequest):
+    result = tool_boundary.execute_boundary_tool_call(
+        run_id,
+        request.bundle_id,
+        request.tool_name,
+        request.args,
+        mode=request.mode,
+        boundary=request.boundary,
+        context=request.context,
     )
     return result.model_dump(mode="json")
 

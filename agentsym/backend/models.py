@@ -19,6 +19,13 @@ class PolicyDecision(str, Enum):
     ESCALATE = "escalate"
 
 
+class BoundaryMode(str, Enum):
+    SIMULATE = "simulate"
+    OBSERVE = "observe"
+    SHADOW_GATE = "shadow_gate"
+    ENFORCE = "enforce"
+
+
 class ToolErrorCode(str, Enum):
     """Structured failure codes for ``execute_tool_call``.
 
@@ -93,6 +100,7 @@ class ProductionMapping(BaseModel):
 
     mode: str = "unmapped"
     endpoint: str = ""
+    transport: str = ""
     external_tool_name: str = ""
     auth_ref: str = ""
     idempotency_key_arg: str = ""
@@ -108,6 +116,8 @@ class ProductionMapping(BaseModel):
     permissions: list[str] = Field(default_factory=list)
     data_classification: str = ""
     external_side_effects: list[str] = Field(default_factory=list)
+    source_type: str = ""
+    source_ref: str = ""
     notes: str = ""
 
 
@@ -401,3 +411,32 @@ class ToolExecutionResult(BaseModel):
     requires_policy_check: bool | None = None
     # True when this result is a no-persistence preview (see ``dry_run``).
     dry_run: bool = False
+
+
+class BoundaryEndpoint(BaseModel):
+    """Customer-owned tool executor endpoint used by the tool-boundary proxy."""
+
+    type: Literal["http"] = "http"
+    endpoint: str = ""
+    timeout_seconds: float = 10
+
+
+class BoundaryToolCallResult(BaseModel):
+    """Result envelope for customer-owned agent/tool-boundary calls."""
+
+    ok: bool
+    run_id: str
+    bundle_id: str
+    tool: str
+    capability_id: str = ""
+    mode: BoundaryMode = BoundaryMode.SIMULATE
+    decision: str = ""
+    upstream_called: bool = False
+    upstream_status_code: int | None = None
+    upstream_result: dict[str, Any] = Field(default_factory=dict)
+    gateway_result: dict[str, Any] = Field(default_factory=dict)
+    reason: str | None = None
+    error: str | None = None
+    error_code: ToolErrorCode | str | None = None
+    risk_level: RiskLevel | None = None
+    effects: list[str] = Field(default_factory=list)
