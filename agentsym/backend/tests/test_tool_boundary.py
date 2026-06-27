@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -83,7 +84,9 @@ def _block_all(*_args):
 
 
 def _isolated_db_path() -> Path:
-    return Path.cwd() / f"_test_tool_boundary_{uuid4().hex}.sqlite3"
+    # Use the OS temp dir (not cwd) so isolated test DBs never litter backend/.
+    # A session finalizer in tests/conftest.py sweeps any leftovers.
+    return Path(tempfile.gettempdir()) / f"_test_tool_boundary_{uuid4().hex}.sqlite3"
 
 
 def test_mcp_tool_boundary_import_registers_exportable_bundle():

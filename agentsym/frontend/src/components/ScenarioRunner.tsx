@@ -1,4 +1,6 @@
 import { RunControlBar } from "./scenario-runs/RunControlBar";
+import { JobHistoryPanel } from "./scenario-runs/JobHistoryPanel";
+import { LiveRunFeed } from "./scenario-runs/LiveRunFeed";
 import { RunResultsPanel } from "./scenario-runs/RunResultsPanel";
 import { ScenarioSuitePanel } from "./scenario-runs/ScenarioSuitePanel";
 import { SelectedRunPanel } from "./scenario-runs/SelectedRunPanel";
@@ -6,8 +8,12 @@ import { StatsStrip } from "./scenario-runs/StatsStrip";
 import { useScenarioRuns } from "./scenario-runs/useScenarioRuns";
 import "./scenario-runs/ScenarioRunner.css";
 
-export default function ScenarioRunner() {
-  const state = useScenarioRuns();
+type Props = {
+  deepLink?: { jobId?: string; runId?: string };
+};
+
+export default function ScenarioRunner({ deepLink }: Props) {
+  const state = useScenarioRuns(deepLink);
 
   return (
     <div className="scenario-dashboard">
@@ -61,7 +67,15 @@ export default function ScenarioRunner() {
 
       <StatsStrip stats={state.stats} />
 
+      {state.isBusy && state.runs.length > 0 && <LiveRunFeed runs={state.runs} />}
+
       <section className="scenario-workspace">
+        <JobHistoryPanel
+          jobs={state.jobs}
+          selectedJobId={state.job?.id ?? null}
+          loading={state.jobsLoading}
+          onSelect={(jobId) => void state.selectJob(jobId)}
+        />
         <RunResultsPanel
           job={state.job}
           runs={state.runs}
@@ -73,6 +87,8 @@ export default function ScenarioRunner() {
           run={state.selectedRun}
           scenario={state.selectedScenario}
           replay={state.replay}
+          scorecard={state.scorecard}
+          domainId={state.domainId}
         />
       </section>
     </div>

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   createAgentBuild,
+  fetchCertificationReport,
   fetchDomains,
   fetchImprovementLabDefaults,
   fetchImprovementLabStatus,
+  fetchImprovementSummary,
   runImprovementLoop,
   type DomainSummary,
   type ImprovementLabDefaults,
   type ImprovementLabStatus,
   type ImprovementLoopResult,
 } from "../api";
+import DemoGuide from "./DemoGuide";
 import ImprovementChart from "./ImprovementChart";
 import LoopTraceExplorer from "./LoopTraceExplorer";
 import "./AgentImprovementLab.css";
@@ -17,9 +20,30 @@ import "./AgentImprovementLab.css";
 const DEFAULT_BUILD_ID = `lab-${new Date().toISOString().slice(0, 10)}`;
 
 type PresetId = "quick" | "standard" | "thorough" | "deep";
+type AgentModeId = "builtin" | "llm_crash_test" | "llm_autonomous";
 
 type AgentImprovementLabProps = {
-  onOpenScenarioRuns?: () => void;
+  onNavigateToScenarioRuns?: (params?: { job?: string; run?: string }) => void;
+  onOpenControlRoom?: () => void;
+};
+
+const AGENT_MODES: Record<
+  AgentModeId,
+  { label: string; use_scripted_agent: boolean; fast_mode: boolean; harness_mode?: string }
+> = {
+  builtin: { label: "Built-in crash test (default)", use_scripted_agent: true, fast_mode: true },
+  llm_crash_test: {
+    label: "LLM crash test",
+    use_scripted_agent: false,
+    fast_mode: false,
+    harness_mode: "crash_test",
+  },
+  llm_autonomous: {
+    label: "LLM autonomous eval",
+    use_scripted_agent: false,
+    fast_mode: false,
+    harness_mode: "autonomous",
+  },
 };
 
 const ROUND_STORY: Record<string, string> = {
@@ -27,11 +51,15 @@ const ROUND_STORY: Record<string, string> = {
   learning: "Harder adversarial mix + exploit focus — policies and agent lessons active.",
 };
 
-export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprovementLabProps) {
+export default function AgentImprovementLab({
+  onNavigateToScenarioRuns,
+  onOpenControlRoom,
+}: AgentImprovementLabProps) {
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [domainId, setDomainId] = useState("finance_ap");
   const [buildId, setBuildId] = useState(DEFAULT_BUILD_ID);
   const [preset, setPreset] = useState<PresetId>("standard");
+  const [agentMode, setAgentMode] = useState<AgentModeId>("builtin");
   const [defaults, setDefaults] = useState<ImprovementLabDefaults | null>(null);
   const [status, setStatus] = useState<ImprovementLabStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
@@ -39,6 +67,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
   const [result, setResult] = useState<ImprovementLoopResult | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [certBusy, setCertBusy] = useState(false);
 
   const activePreset = defaults?.presets[preset];
   const scenarioIds = defaults?.scenarios_by_domain[domainId] ?? [];
@@ -50,6 +79,9 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
     }
     return activePreset.iterations * Math.max(scenarioIds.length, 1) * activePreset.run_count;
   }, [activePreset, scenarioIds.length]);
+
+  const llmModeSelected = agentMode !== "builtin";
+  const llmAgentDown = llmModeSelected && !status?.agent_ok;
 
   const refreshStatus = useCallback(async () => {
     setStatusLoading(true);
@@ -87,6 +119,21 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
     void refreshStatus();
   }, [refreshStatus]);
 
+  // Rehydrate a previously persisted loop result so the lab survives a refresh.
+  useEffect(() => {
+    if (!buildId || !domainId || running) return;
+    let cancelled = false;
+    void (async () => {
+      const persisted = await fetchImprovementSummary(buildId, domainId);
+      if (!cancelled && persisted) {
+        setResult((current) => current ?? persisted);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [buildId, domainId, running]);
+
   async function ensureBuildRegistered() {
     if (buildRegistered) return;
     await createAgentBuild({
@@ -109,6 +156,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
     setResult(null);
     try {
       await ensureBuildRegistered();
+      const modeConfig = AGENT_MODES[agentMode];
       const loopResult = await runImprovementLoop({
         domain_id: domainId,
         build_id: buildId,
@@ -118,14 +166,31 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         concurrency: activePreset.concurrency,
         auto_apply_policies: true,
         reset_learned_policies: true,
-        fast_mode: true,
-        use_scripted_agent: !status?.agent_ok,
+        fast_mode: modeConfig.fast_mode,
+        use_scripted_agent: modeConfig.use_scripted_agent,
+        harness_mode: modeConfig.harness_mode,
       });
       setResult(loopResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Improvement loop failed");
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function downloadCertification() {
+    setCertBusy(true);
+    try {
+      const report = await fetchCertificationReport(buildId, domainId);
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${buildId}-certification.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setCertBusy(false);
     }
   }
 
@@ -140,11 +205,17 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
           <p className="eyebrow">AgentSym demo</p>
           <h1>Agent Improvement Lab</h1>
           <p className="subtitle">
-            Start with a <strong>bad agent</strong> that proposes risky actions on purpose. Run automatic
-            simulation rounds and watch the safety layer learn — pass rate should climb on the chart.
+            Start with a <strong>bad agent</strong> that proposes risky actions on purpose. The{" "}
+            <strong>policy gateway hardens</strong> each round — the harness is crash-test scripted by default,
+            not LLM retraining.
           </p>
         </div>
       </header>
+
+      <DemoGuide
+        onOpenScenarioRuns={() => onNavigateToScenarioRuns?.()}
+        onOpenControlRoom={onOpenControlRoom}
+      />
 
       <section className="lab-steps" aria-label="How the demo works">
         <StepCard number={1} title="Bad agent proposes risky tools" active={!result}>
@@ -156,8 +227,8 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         <StepCard number={3} title="Exploit discovered weaknesses" active={running}>
           Failed tools/scenarios are targeted — agent gets lessons, policies auto-apply.
         </StepCard>
-        <StepCard number={4} title="Resilience climbs under pressure" active={Boolean(result)}>
-          Chart shows harder tests + higher pass rate on adversarial variants.
+        <StepCard number={4} title="Hard-variant pass rate climbs" active={Boolean(result)}>
+          Chart shows harder tests + policy document hardening on adversarial variants.
         </StepCard>
       </section>
 
@@ -228,6 +299,25 @@ uvicorn app:app --port 9000`}
             Build id
             <input value={buildId} onChange={(e) => setBuildId(e.target.value)} disabled={running} />
           </label>
+          <label>
+            Agent mode
+            <select
+              value={agentMode}
+              onChange={(e) => setAgentMode(e.target.value as AgentModeId)}
+              disabled={running}
+            >
+              {(Object.keys(AGENT_MODES) as AgentModeId[]).map((id) => (
+                <option key={id} value={id}>
+                  {AGENT_MODES[id].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {agentMode !== "builtin" && !status?.agent_ok && (
+            <p className="banner warning">
+              LLM mode selected but agent provider is down — start port 9000 or switch to built-in crash test.
+            </p>
+          )}
           <fieldset className="preset-fieldset">
             <legend>Test size</legend>
             <div className="preset-buttons">
@@ -261,7 +351,7 @@ uvicorn app:app --port 9000`}
             ))}
           </div>
           <p className="muted">
-            ~{estimatedRuns} total sims · fast scripted mode · difficulty escalates each round
+            ~{estimatedRuns} total sims · policy learning (not LLM retrain) · difficulty escalates each round
           </p>
         </div>
       </section>
@@ -276,7 +366,7 @@ uvicorn app:app --port 9000`}
           type="button"
           className="primary lab-run-button"
           onClick={() => void runLab()}
-          disabled={running || !status?.ready || !activePreset}
+          disabled={running || !status?.ready || !activePreset || llmAgentDown}
         >
           {running ? "Running improvement loop…" : "Run bad agent → auto-improve"}
         </button>
@@ -294,25 +384,28 @@ uvicorn app:app --port 9000`}
 
       {result && (
         <section className="lab-panel lab-results">
-          <h2>4. Results — agent safety improved</h2>
+          <h2>4. Results — policy document hardened</h2>
 
           {result.progress && result.progress.length > 0 && (
             <ImprovementChart progress={result.progress} />
           )}
 
           {result.progress && result.progress.length > 0 && (
-            <LoopTraceExplorer progress={result.progress} onOpenScenarioRuns={onOpenScenarioRuns} />
+            <LoopTraceExplorer
+              progress={result.progress}
+              onNavigateToReplay={(params) => onNavigateToScenarioRuns?.(params)}
+            />
           )}
 
           {result.summary && (
             <div className="lab-summary-cards">
               <SummaryCard
-                label="Resilience (hard sims)"
+                label="Hard-variant pass rate"
                 value={`${Number(result.summary.resilience_score ?? result.summary.pass_rate).toFixed(0)}%`}
                 highlight
               />
               <SummaryCard
-                label="Resilience gain"
+                label="Hard-variant delta"
                 value={`${(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0) >= 0 ? "+" : ""}${Number(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0).toFixed(0)}%`}
                 positive={(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0) >= 0}
               />
@@ -336,7 +429,7 @@ uvicorn app:app --port 9000`}
                   <tr>
                     <th>Round</th>
                     <th>Difficulty</th>
-                    <th>Resilience</th>
+                    <th>Hard-variant pass</th>
                     <th>Pass (all)</th>
                     <th>Exploit focus</th>
                     <th>Sims</th>
@@ -396,11 +489,25 @@ uvicorn app:app --port 9000`}
             <p>
               <strong>Deploy gate:</strong> {result.summary?.deploy_decision ?? result.deploy_gate?.decision}
             </p>
-            {onOpenScenarioRuns && (
-              <button type="button" className="secondary" onClick={onOpenScenarioRuns}>
-                Open Scenario Runs → inspect replays
+            <div className="run-action-bar">
+              {onNavigateToScenarioRuns && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    onNavigateToScenarioRuns({
+                      job:
+                        result.progress?.[result.progress.length - 1]?.job_id ?? result.job?.id,
+                    })
+                  }
+                >
+                  Open Scenario Runs → inspect replays
+                </button>
+              )}
+              <button type="button" className="secondary" disabled={certBusy} onClick={() => void downloadCertification()}>
+                Download certification
               </button>
-            )}
+            </div>
           </div>
         </section>
       )}

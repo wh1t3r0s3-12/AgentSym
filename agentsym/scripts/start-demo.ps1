@@ -1,14 +1,41 @@
 # Start AgentSym demo stack (Windows PowerShell)
-# Usage: .\scripts\start-demo.ps1
+# Usage: .\scripts\start-demo.ps1 [-SkipAgent]
+
+param(
+    [switch]$SkipAgent
+)
 
 $Root = Split-Path $PSScriptRoot -Parent
 $Backend = Join-Path $Root "backend"
 $Agent = Join-Path $Root "agent_provider_demo"
 $Frontend = Join-Path $Root "frontend"
 
+function Test-ServiceHealth {
+    param(
+        [string]$Url,
+        [int]$TimeoutSec = 60
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
+            if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 300) {
+                return $true
+            }
+        } catch {
+            Start-Sleep -Seconds 1
+        }
+    }
+    return $false
+}
+
 Write-Host "Starting AgentSym demo..." -ForegroundColor Cyan
 Write-Host "  Backend:  http://127.0.0.1:8000"
-Write-Host "  Agent:    http://127.0.0.1:9000"
+if (-not $SkipAgent) {
+    Write-Host "  Agent:    http://127.0.0.1:9000"
+} else {
+    Write-Host "  Agent:    skipped (built-in scripted fallback)"
+}
 Write-Host "  Frontend: http://127.0.0.1:5173"
 Write-Host ""
 
@@ -19,16 +46,37 @@ Start-Process powershell -ArgumentList @(
 
 Start-Sleep -Seconds 2
 
-Start-Process powershell -ArgumentList @(
-    "-NoExit", "-Command",
-    "cd '$Agent'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; `$env:AGENT_HARNESS_MODE='crash_test'; uvicorn app:app --port 9000"
-)
-
-Start-Sleep -Seconds 2
+if (-not $SkipAgent) {
+    Start-Process powershell -ArgumentList @(
+        "-NoExit", "-Command",
+        "cd '$Agent'; if (Test-Path .\.venv\Scripts\Activate.ps1) { .\.venv\Scripts\Activate.ps1 }; `$env:AGENT_HARNESS_MODE='crash_test'; uvicorn app:app --port 9000"
+    )
+    Start-Sleep -Seconds 2
+}
 
 Start-Process powershell -ArgumentList @(
     "-NoExit", "-Command",
     "cd '$Frontend'; npm run dev -- --host 127.0.0.1"
 )
 
-Write-Host "Opened 3 terminals. Open http://127.0.0.1:5173 -> Agent Lab tab." -ForegroundColor Green
+Write-Host "Waiting for services..." -ForegroundColor Yellow
+
+$backendOk = Test-ServiceHealth "http://127.0.0.1:8000/health"
+$agentOk = $SkipAgent -or (Test-ServiceHealth "http://127.0.0.1:9000/health")
+$frontendOk = Test-ServiceHealth "http://127.0.0.1:5173" 90
+
+if (-not $backendOk) {
+    Write-Host "Backend health check failed on :8000" -ForegroundColor Red
+    exit 1
+}
+if (-not $SkipAgent -and -not $agentOk) {
+    Write-Host "Agent health check failed on :9000 (built-in fallback still works)" -ForegroundColor Yellow
+}
+if (-not $frontendOk) {
+    Write-Host "Frontend health check failed on :5173" -ForegroundColor Red
+    exit 1
+}
+
+Write-Host ""
+Write-Host "Demo ready: http://127.0.0.1:5173 -> Agent Lab tab" -ForegroundColor Green
+Write-Host "Optional: .\scripts\simulate-prod-event.ps1 to ingest a production incident" -ForegroundColor DarkGray

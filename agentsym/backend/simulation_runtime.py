@@ -131,6 +131,8 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
     state["_policy_profile"] = agent_config.get("policy_profile", "hardened")
     state["_build_id"] = run.build_id or ""
     state["_scenario"] = scenario
+    if agent_config.get("enforce_contract_evidence"):
+        state["enforce_contract_evidence"] = True
     update_run(run, state)
     run.status = RunStatus.RUNNING
     update_run(run, state)

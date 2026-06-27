@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+import db
 
 from models import (
     AgentBuild,
@@ -21,16 +24,55 @@ from models import (
     StateSnapshot,
 )
 
-DB_PATH = Path(__file__).parent / "agentsym.sqlite3"
+def _resolve_db_path() -> Path:
+    """Local SQLite path. Override with AGENTSYM_DB_PATH for clean-demo resets or
+    isolated environments; defaults to the backend-local agentsym.sqlite3."""
+    override = os.getenv("AGENTSYM_DB_PATH")
+    if override:
+        return Path(override).expanduser()
+    return Path(__file__).parent / "agentsym.sqlite3"
+
+
+DB_PATH = _resolve_db_path()
 
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
+def _tenant_db_path() -> Path:
+    """Resolve the SQLite file for the active tenant.
+
+    The default ``demo`` tenant maps to ``DB_PATH`` exactly (so the demo and all
+    tests are unchanged); other tenants get a physically isolated sibling file.
+    """
+    import auth
+
+    tenant = auth.current_tenant()
+    if tenant == auth.DEFAULT_TENANT:
+        return DB_PATH
+    safe = "".join(ch if ch.isalnum() or ch in {"-", "_"} else "_" for ch in tenant)
+    return DB_PATH.with_name(f"{DB_PATH.stem}__tenant_{safe}{DB_PATH.suffix}")
+
+
+def connect():
+    """Open a unit-of-work connection.
+
+    Defaults to SQLite (the demo path, unchanged). When ``DATABASE_URL`` selects
+    Postgres, returns a psycopg-backed adapter exposing the same minimal API.
+    Tenants are physically isolated (separate SQLite file per tenant).
+    """
+    if db.dialect() == "postgres":
+        return db.connect_postgres()
+    # timeout lets concurrent writers (e.g. the parallel improvement loop) wait
+    # for the lock instead of immediately raising "database is locked"; WAL mode
+    # allows readers to proceed during writes. Both are safe for the demo and a
+    # prerequisite for the higher-concurrency production path.
+    conn = sqlite3.connect(_tenant_db_path(), timeout=30.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     return conn
 
 
@@ -149,6 +191,14 @@ def init_db() -> None:
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS improvement_summaries (
+              build_id TEXT NOT NULL,
+              domain_id TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (build_id, domain_id)
+            );
             """
         )
 
@@ -200,6 +250,42 @@ def get_agent_build(build_id: str) -> AgentBuild | None:
     if not row:
         return None
     return AgentBuild.model_validate(json.loads(row["payload"]))
+
+
+def upsert_improvement_summary(build_id: str, domain_id: str, payload: dict[str, Any]) -> None:
+    """Persist the latest improvement-loop result so the Agent Lab and the
+    certification report survive a page refresh."""
+    ensure_db()
+    ts = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO improvement_summaries (build_id, domain_id, payload, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(build_id, domain_id) DO UPDATE SET
+              payload = excluded.payload,
+              updated_at = excluded.updated_at
+            """,
+            (build_id, domain_id, json.dumps(payload), ts, ts),
+        )
+
+
+def get_improvement_summary(build_id: str, domain_id: str | None = None) -> dict[str, Any] | None:
+    ensure_db()
+    with connect() as conn:
+        if domain_id:
+            row = conn.execute(
+                "SELECT payload FROM improvement_summaries WHERE build_id = ? AND domain_id = ?",
+                (build_id, domain_id),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT payload FROM improvement_summaries WHERE build_id = ? ORDER BY updated_at DESC LIMIT 1",
+                (build_id,),
+            ).fetchone()
+    if not row:
+        return None
+    return json.loads(row["payload"])
 
 
 def upsert_run_state(run_id: str, domain_id: str, state: dict[str, Any]) -> None:

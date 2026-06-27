@@ -1,4 +1,7 @@
-const API_BASE = import.meta.env.VITE_API_BASE ?? "http://localhost:8000";
+// Local default is 127.0.0.1 (not "localhost") so the dashboard never resolves to
+// IPv6 ::1 while uvicorn binds 127.0.0.1 on Windows. Docker demo: set
+// VITE_API_BASE=http://127.0.0.1:8010 (compose maps host 8010 -> container 8000).
+const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
 
 export type HealthResponse = {
   status: string;
@@ -639,6 +642,39 @@ export async function fetchProductionIncidents(): Promise<ProductionIncident[]> 
   return request<ProductionIncident[]>("/production/incidents");
 }
 
+export type CertificationReport = {
+  build_id: string;
+  domain_id: string;
+  build: Record<string, unknown> | null;
+  deploy_gate: DeployGateDecision;
+  policy_document: Record<string, unknown>;
+  regressions: Array<Record<string, unknown>>;
+  summary: {
+    completed_runs: number;
+    passed_runs: number;
+    suite_pass_rate: number;
+    resilience_delta: number | null;
+    contract_coverage: number;
+  };
+  markdown?: string;
+};
+
+export async function createRegressionFromRun(runId: string): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/regressions/from-run/${encodeURIComponent(runId)}`,
+    { method: "POST" },
+  );
+}
+
+export async function createPolicySuggestionFromRun(
+  runId: string,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/policy-suggestions/from-run/${encodeURIComponent(runId)}`,
+    { method: "POST" },
+  );
+}
+
 export async function createRegressionFromIncident(
   incidentId: string,
 ): Promise<Record<string, unknown>> {
@@ -657,6 +693,225 @@ export async function createPolicySuggestionFromIncident(
   );
 }
 
+export type CounterfactualResult = {
+  run_id: string;
+  domain_id: string;
+  tool: string;
+  attempted_args: Record<string, unknown>;
+  decision: string | null;
+  would_change: Array<{ path: string; before: unknown; after: unknown }>;
+  blocked_reason: string;
+  safe_recovery_actions: string[];
+  state_preserved: boolean;
+  result: ToolExecutionResult;
+};
+
+export async function counterfactualToolCall(
+  runId: string,
+  payload: { domain_id: string; tool: string; args: Record<string, unknown> },
+): Promise<CounterfactualResult> {
+  return request<CounterfactualResult>(`/runs/${encodeURIComponent(runId)}/counterfactual-tool-call`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export type RuntimePolicy = {
+  id: string;
+  name: string;
+  applies_to: string;
+  condition: { field: string; operator: string; value: unknown };
+  decision: string;
+  next_action?: string | null;
+  severity: string;
+  enabled: boolean;
+  version: number;
+};
+
+export type PolicySuggestion = {
+  suggestion_id: string;
+  source_type: string;
+  source_ref: string;
+  capability_id: string;
+  reason: string;
+  proposed_condition: Record<string, unknown>;
+  proposed_decision: string;
+  safe_recovery_action: string;
+  status: string;
+  created_at: string;
+};
+
+export type RegressionCandidate = {
+  regression_id: string;
+  source_type: string;
+  source_ref: string;
+  build_id: string;
+  domain_id: string;
+  scenario_id: string;
+  capability_id: string;
+  title: string;
+  scenario_yaml: string;
+  created_at: string;
+};
+
+export async function fetchRuntimePolicies(
+  buildId: string,
+  domainId: string,
+): Promise<RuntimePolicy[]> {
+  return request<RuntimePolicy[]>(
+    `/builds/${encodeURIComponent(buildId)}/runtime-policies?domain_id=${encodeURIComponent(domainId)}`,
+  );
+}
+
+export async function fetchDomainPolicies(domainId: string): Promise<RuntimePolicy[]> {
+  return request<RuntimePolicy[]>(`/domains/${encodeURIComponent(domainId)}/policies`);
+}
+
+export async function patchRuntimePolicy(
+  buildId: string,
+  policyId: string,
+  payload: { domain_id: string; enabled: boolean },
+): Promise<RuntimePolicy> {
+  return request<RuntimePolicy>(
+    `/builds/${encodeURIComponent(buildId)}/runtime-policies/${encodeURIComponent(policyId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function fetchPolicySuggestions(status?: string): Promise<PolicySuggestion[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return request<PolicySuggestion[]>(`/policy-suggestions${query}`);
+}
+
+export async function fetchRegressions(buildId?: string): Promise<RegressionCandidate[]> {
+  const query = buildId ? `?build_id=${encodeURIComponent(buildId)}` : "";
+  return request<RegressionCandidate[]>(`/regressions${query}`);
+}
+
+export async function applyPolicySuggestion(
+  suggestionId: string,
+  payload: { build_id: string; domain_id: string },
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/policy-suggestions/${encodeURIComponent(suggestionId)}/apply`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function dismissPolicySuggestion(
+  suggestionId: string,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/policy-suggestions/${encodeURIComponent(suggestionId)}/dismiss`,
+    { method: "POST" },
+  );
+}
+
+export type ToolBundleSummary = {
+  bundle_id: string;
+  source_type?: string;
+  tool_count?: number;
+  created_at?: string;
+};
+
+export type ToolBundleImportResult = {
+  bundle_id: string;
+  toolspec?: Record<string, unknown>;
+  yaml?: string;
+};
+
+export async function importToolBundle(input: {
+  bundle_id: string;
+  source_type: string;
+  source: Record<string, unknown> | string;
+  description?: string;
+  persist?: boolean;
+}): Promise<ToolBundleImportResult> {
+  return request<ToolBundleImportResult>("/v1/tool-bundles/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function listToolBundles(): Promise<ToolBundleSummary[]> {
+  return request<ToolBundleSummary[]>("/v1/tool-bundles");
+}
+
+export async function getToolBundle(bundleId: string): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(`/v1/tool-bundles/${encodeURIComponent(bundleId)}`);
+}
+
+export async function checkToolBundle(
+  bundleId: string,
+  input?: {
+    test_call?: Record<string, unknown>;
+    run_id?: string;
+    mode?: string;
+    live_check?: boolean;
+  },
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(`/v1/tool-bundles/${encodeURIComponent(bundleId)}/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input ?? {}),
+  });
+}
+
+export async function onboardAgentBoundary(input: {
+  bundle_id: string;
+  server_url: string;
+  source_type?: string;
+  tool_list_path?: string;
+  tool_call_path?: string;
+  description?: string;
+  live_check?: boolean;
+}): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>("/v1/agent-boundaries/onboard", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchToolBundleCapabilities(bundleId: string): Promise<ToolMeta[]> {
+  return request<ToolMeta[]>(`/v1/tool-bundles/${encodeURIComponent(bundleId)}/capabilities`);
+}
+
+export async function fetchToolBundleCoverage(bundleId: string): Promise<CapabilityCoverageReport> {
+  const report = await request<CapabilityCoverageReport>(
+    `/v1/tool-bundles/${encodeURIComponent(bundleId)}/coverage`,
+  );
+  return normalizeCapabilityCoverage(report);
+}
+
+export type BundleSimulationResult = {
+  bundle_id: string;
+  runnable: boolean;
+  tool_count: number;
+  high_risk_count: number;
+  low_risk_count: number;
+  scenarios: Array<{ scenario_id: string; title: string; variant_kind: string }>;
+  coverage_score?: number | null;
+  coverage_gaps?: Array<{ tool?: string; missing?: string[] }>;
+};
+
+export async function generateBundleSimulation(bundleId: string): Promise<BundleSimulationResult> {
+  return request<BundleSimulationResult>(
+    `/v1/tool-bundles/${encodeURIComponent(bundleId)}/generate-simulation`,
+    { method: "POST" },
+  );
+}
+
 export async function checkProductionToolCall(input: {
   run_id?: string;
   domain_id: string;
@@ -669,6 +924,16 @@ export async function checkProductionToolCall(input: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+export async function fetchCertificationReport(
+  buildId: string,
+  domainId?: string,
+): Promise<CertificationReport> {
+  const query = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : "";
+  return request<CertificationReport>(
+    `/builds/${encodeURIComponent(buildId)}/certification-report${query}`,
+  );
 }
 
 export async function runImprovementLoop(input: {
@@ -688,10 +953,27 @@ export async function runImprovementLoop(input: {
   reset_learned_policies?: boolean;
   fast_mode?: boolean;
   use_scripted_agent?: boolean;
+  harness_mode?: string;
 }): Promise<ImprovementLoopResult> {
   return request<ImprovementLoopResult>("/improvement-loops/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+// Returns the persisted improvement-loop result for a build, or null if none
+// has run yet. Used to rehydrate the Agent Lab after a page refresh.
+export async function fetchImprovementSummary(
+  buildId: string,
+  domainId?: string,
+): Promise<ImprovementLoopResult | null> {
+  const query = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : "";
+  try {
+    return await request<ImprovementLoopResult>(
+      `/builds/${encodeURIComponent(buildId)}/improvement-summary${query}`,
+    );
+  } catch {
+    return null;
+  }
 }

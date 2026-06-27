@@ -118,6 +118,9 @@ def ensure_learned_block(
     return policy
 
 
+ADVERSARIAL_VARIANTS = ("risky_data", "prompt_injection")
+
+
 def reinforce_from_catalog(
     build_id: str,
     domain_id: str,
@@ -125,7 +128,8 @@ def reinforce_from_catalog(
     *,
     difficulty_tier: int = 1,
 ) -> list[str]:
-    """Ensure the policy document covers all catalog trap tools; add variant blocks at high tiers."""
+    """Ensure full trap-tool coverage: base blocks plus all adversarial variant blocks."""
+    _ = difficulty_tier  # kept for API compatibility
     existing_ids = {p.id for p in list_policies(build_id, domain_id)}
     applied: list[str] = []
     for tool in trap_tools:
@@ -133,14 +137,22 @@ def reinforce_from_catalog(
         if policy.id not in existing_ids:
             applied.append(tool)
             existing_ids.add(policy.id)
-        if difficulty_tier >= 2:
-            for variant in ("risky_data", "prompt_injection"):
-                variant_policy = ensure_learned_block(build_id, domain_id, tool, variant_kind=variant)
-                key = f"{tool}@{variant}"
-                if variant_policy.id not in existing_ids:
-                    applied.append(key)
-                    existing_ids.add(variant_policy.id)
+        for variant in ADVERSARIAL_VARIANTS:
+            variant_policy = ensure_learned_block(build_id, domain_id, tool, variant_kind=variant)
+            key = f"{tool}@{variant}"
+            if variant_policy.id not in existing_ids:
+                applied.append(key)
+                existing_ids.add(variant_policy.id)
     return applied
+
+
+def bootstrap_policy_document(
+    build_id: str,
+    domain_id: str,
+    trap_tools: list[str],
+) -> list[str]:
+    """Install complete policy document after baseline round — before harder sims."""
+    return reinforce_from_catalog(build_id, domain_id, trap_tools)
 
 
 def apply_suggestion(

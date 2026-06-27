@@ -125,6 +125,28 @@ def test_openai_importer_adds_complete_contracts_for_risky_tools():
     assert "TODO" not in str(tool)
 
 
+def test_high_risk_tool_auto_enforces_contract_evidence_in_simulation():
+    import tool_gateway
+    from adapters import state_adapter
+    from models import PolicyDecision
+
+    state_adapter.ensure_run_state("auto-contract-run", "finance_ap")
+    state = state_adapter.get_run_state("auto-contract-run")
+    state["_build_id"] = "sim-build"
+    state["_scenario"] = {"scenario_id": "vendor_bank_fraud"}
+    state_adapter.set_run_state("auto-contract-run", state)
+
+    result = tool_gateway.execute_tool_call(
+        "auto-contract-run",
+        "finance_ap",
+        "approve_payment",
+        {"invoice_id": "INV-001", "amount": 1000},
+    )
+
+    assert result.decision == PolicyDecision.BLOCK
+    assert "missing required contract evidence" in (result.reason or "")
+
+
 def test_openai_importer_handles_general_high_risk_action_tools():
     imported = tool_importers.import_openai_tools(
         [

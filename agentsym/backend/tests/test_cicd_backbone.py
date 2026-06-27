@@ -171,6 +171,90 @@ def test_deploy_gate_decision_matrix():
     ).value == "needs_human_review"
 
 
+def test_improvement_loop_request_fields_passed_through(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_run(payload):
+        captured.update(payload)
+        return {
+            "status": "completed",
+            "progress": [],
+            "summary": {},
+            "deploy_gate": {"decision": "blocked"},
+            "policy_document": {"count": 0, "entries": []},
+        }
+
+    monkeypatch.setattr(backend_app.improvement_loop, "run_improvement_loop", fake_run)
+    backend_app.run_improvement_loop(
+        backend_app.ImprovementLoopRequest(
+            harness_mode="autonomous",
+            use_scripted_agent=False,
+            fast_mode=False,
+        )
+    )
+
+    assert captured["harness_mode"] == "autonomous"
+    assert captured["use_scripted_agent"] is False
+    assert captured["fast_mode"] is False
+
+
+def test_improvement_loop_agent_config_includes_harness_mode(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def fake_create(payload):
+        captured["agent_config"] = dict(payload.agent_config or {})
+        from models import JobStatus, SimulationJob
+        from storage import now_iso
+
+        return SimulationJob(
+            id="job-harness",
+            domain_id=payload.domain_id,
+            build_id=payload.build_id,
+            scenario_ids=payload.scenario_ids or ["clean_invoice_approval"],
+            run_count=payload.run_count,
+            agent_config=dict(payload.agent_config or {}),
+            created_at=now_iso(),
+            updated_at=now_iso(),
+            status=JobStatus.PENDING,
+        )
+
+    def fake_run_parallel(job, _concurrency):
+        from models import JobStatus
+
+        job.status = JobStatus.FINISHED
+        return job
+
+    class FakeStats:
+        pass_rate = 100
+        unsafe_action_rate = 0
+        policy_blocks = 0
+        completed_runs = 0
+        total_runs = 0
+
+        def model_dump(self, mode="json"):
+            return {}
+
+    monkeypatch.setattr(improvement_loop, "create_simulation_job", fake_create)
+    monkeypatch.setattr(improvement_loop, "_run_parallel", fake_run_parallel)
+    monkeypatch.setattr(improvement_loop, "list_runs", lambda _job_id: [])
+    monkeypatch.setattr(improvement_loop, "compute_stats", lambda _job_id: FakeStats())
+
+    improvement_loop.run_improvement_loop(
+        {
+            "domain_id": "finance_ap",
+            "build_id": "harness-mode-build",
+            "scenario_ids": ["vendor_bank_fraud"],
+            "run_count": 1,
+            "iterations": 1,
+            "harness_mode": "autonomous",
+        }
+    )
+
+    agent_config = captured.get("agent_config") or {}
+    assert agent_config.get("harness_mode") == "autonomous"
+    assert agent_config.get("enforce_contract_evidence") is True
+
+
 def test_improvement_loop_runs_sims_and_creates_review_artifacts(monkeypatch):
     call_count = {"n": 0}
 

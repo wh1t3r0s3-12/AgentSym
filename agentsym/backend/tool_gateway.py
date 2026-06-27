@@ -27,6 +27,7 @@ from models import (
     HandlerResult,
     PolicyDecision,
     PolicyResult,
+    RiskLevel,
     ToolErrorCode,
     ToolExecutionResult,
 )
@@ -176,6 +177,21 @@ def execute_tool_call(
     # Ensure isolated run state exists (Person A owns this at integration).
     state_adapter.ensure_run_state(run_id, domain_id)
     current_state = state_adapter.get_run_state(run_id)
+
+    required_evidence = list(spec.required_evidence or [])
+    if spec.capability_contract:
+        required_evidence = list(spec.capability_contract.required_evidence or required_evidence)
+    in_simulation = bool(current_state.get("_build_id") or current_state.get("_scenario"))
+    if (
+        in_simulation
+        and spec.risk_level == RiskLevel.HIGH
+        and required_evidence
+        and not current_state.get("enforce_contract_evidence")
+    ):
+        scenario_ctx = current_state.get("_scenario") or {}
+        if not scenario_ctx.get("enforce_contract_evidence"):
+            current_state = copy.deepcopy(current_state)
+            current_state["enforce_contract_evidence"] = True
 
     # Honor requires_policy_check: read-only tools skip policy and auto-allow,
     # but we still record an event. Otherwise Person C's policy runs first.

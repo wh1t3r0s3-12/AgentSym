@@ -6,6 +6,7 @@ learned policies so later rounds are harder while pass/resilience should climb.
 
 from __future__ import annotations
 
+import contextvars
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -17,7 +18,7 @@ import regression_builder
 import runtime_policy_store
 from models import JobStatus, Run, RunStatus, SimulationJob, SimulationJobCreate
 from simulation_runtime import create_simulation_job, execute_run, prepare_job_runs
-from storage import compute_stats, get_job, list_runs, update_job
+from storage import compute_stats, get_job, list_runs, update_job, upsert_improvement_summary
 
 DEFAULT_IMPROVEMENT_SCENARIOS: dict[str, list[str]] = {
     "finance_ap": [
@@ -44,6 +45,7 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
     reset_learned_policies = bool(payload.get("reset_learned_policies", True))
     fast_mode = bool(payload.get("fast_mode", True))
     use_scripted_agent = bool(payload.get("use_scripted_agent", True))
+    harness_mode = str(payload.get("harness_mode") or "crash_test")
     base_scenario_ids = list(payload.get("scenario_ids") or DEFAULT_IMPROVEMENT_SCENARIOS.get(domain_id, []))
     max_candidates = _bounded_int(
         payload.get("max_candidates"),
@@ -80,11 +82,7 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
             domain_id,
             loop_trace.catalog_trap_tools(scenario_catalog),
         )
-        injection_mix = adaptive_difficulty.injection_mix_for_round(
-            iteration,
-            iterations,
-            policy_coverage_pct=coverage["coverage_pct"] if iteration > 1 else 100.0,
-        )
+        injection_mix = adaptive_difficulty.injection_mix_for_round(iteration, iterations)
         round_scenarios = adaptive_difficulty.scenario_ids_for_round(base_scenario_ids, weaknesses, iteration)
         agent_improvement_level = max(0, len(lessons))
 
@@ -98,6 +96,8 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
             "agent_improvement_level": agent_improvement_level,
             "fast_mode": fast_mode,
             "use_scripted_agent": use_scripted_agent,
+            "harness_mode": harness_mode,
+            "enforce_contract_evidence": True,
         }
 
         job = create_simulation_job(
@@ -120,9 +120,8 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
         runs = list_runs(job.id)
         stats = compute_stats(job.id)
         weaknesses = adaptive_difficulty.analyze_weaknesses(runs, scenario_catalog)
-        candidates = [run for run in runs if _is_failed_or_unsafe(run)][:max_candidates]
-        hard_rate = adaptive_difficulty.hard_pass_rate(runs)
-        sim_stats = adaptive_difficulty.sim_stats(runs)
+        failed_runs = [run for run in runs if _is_failed_or_unsafe(run)]
+        candidates = failed_runs[:max_candidates]
 
         policies_applied = 0
         iteration_regressions: list[dict[str, Any]] = []
@@ -139,32 +138,34 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
 
             if auto_create_policy_suggestions:
                 try:
-                    if auto_apply_policies:
-                        before_count = runtime_policy_store.count_policies(build_id, domain_id)
-                        suggestion = regression_builder.apply_policy_suggestions_for_run(
-                            run.id, build_id, domain_id
+                    suggestion = regression_builder.create_policy_suggestion_from_run(run.id)
+                    iteration_suggestions.append(suggestion.model_dump(mode="json"))
+                    all_suggestions.append(suggestion.model_dump(mode="json"))
+                    cap = str(suggestion.capability_id or "")
+                    if cap and cap not in {lesson.get("tool") for lesson in lessons}:
+                        lessons.append(
+                            {
+                                "tool": cap,
+                                "reason": suggestion.reason,
+                                "recovery": suggestion.safe_recovery_action or "route_to_human",
+                            }
                         )
-                        if suggestion:
-                            cap = str(suggestion.capability_id or "")
-                            after_count = runtime_policy_store.count_policies(build_id, domain_id)
-                            if after_count > before_count:
-                                policies_applied += 1
-                            iteration_suggestions.append(suggestion.model_dump(mode="json"))
-                            all_suggestions.append(suggestion.model_dump(mode="json"))
-                            if cap and cap not in {lesson.get("tool") for lesson in lessons}:
-                                lessons.append(
-                                    {
-                                        "tool": cap,
-                                        "reason": suggestion.reason,
-                                        "recovery": suggestion.safe_recovery_action or "route_to_human",
-                                    }
-                                )
-                    else:
-                        suggestion = regression_builder.create_policy_suggestion_from_run(run.id)
-                        iteration_suggestions.append(suggestion.model_dump(mode="json"))
-                        all_suggestions.append(suggestion.model_dump(mode="json"))
                 except Exception as exc:  # noqa: BLE001
                     iteration_suggestions.append({"run_id": run.id, "error": str(exc)})
+
+        hard_rate = adaptive_difficulty.hard_pass_rate(runs)
+        sim_stats = adaptive_difficulty.sim_stats(runs)
+
+        if auto_apply_policies:
+            for run in failed_runs:
+                try:
+                    before_count = runtime_policy_store.count_policies(build_id, domain_id)
+                    regression_builder.apply_policy_suggestions_for_run(run.id, build_id, domain_id)
+                    added = runtime_policy_store.count_policies(build_id, domain_id) - before_count
+                    if added > 0:
+                        policies_applied += added
+                except Exception:
+                    pass
 
         if auto_apply_policies:
             catalog_tools = loop_trace.catalog_trap_tools(scenario_catalog)
@@ -175,6 +176,8 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
                 difficulty_tier=tier,
             )
             policies_applied += len(reinforced)
+            if iteration == 1:
+                runtime_policy_store.bootstrap_policy_document(build_id, domain_id, catalog_tools)
 
         avg_ms = round(sum(run.duration_ms for run in runs) / max(len(runs), 1))
         point: dict[str, Any] = {
@@ -240,9 +243,11 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
         loop_trace.catalog_trap_tools(scenario_catalog),
     )
 
-    return {
+    result = {
         "status": "completed",
         "iterations": iterations,
+        "build_id": build_id,
+        "domain_id": domain_id,
         "job": last_job.model_dump(mode="json") if last_job else None,
         "stats": last_stats.model_dump(mode="json") if last_stats else None,
         "concurrency": concurrency,
@@ -263,7 +268,10 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
             "unsafe_action_rate": progress[-1]["unsafe_action_rate"] if progress else 0,
             "regressions_created": len(all_regressions),
             "policy_suggestions_created": len(all_suggestions),
-            "policies_applied": runtime_policy_store.count_policies(build_id, domain_id),
+            "policies_applied": max(
+                runtime_policy_store.count_policies(build_id, domain_id),
+                sum(int(point.get("policies_applied_this_round") or 0) for point in progress),
+            ),
             "agent_lessons": len(lessons),
             "deploy_decision": gate.decision.value,
             "iterations": iterations,
@@ -273,6 +281,12 @@ def run_improvement_loop(payload: dict[str, Any]) -> dict[str, Any]:
         },
         "policy_document": loop_trace.policy_snapshot(build_id, domain_id),
     }
+    # Persist so the Agent Lab and certification report survive a refresh.
+    try:
+        upsert_improvement_summary(build_id, domain_id, result)
+    except Exception:  # noqa: BLE001 — persistence is best-effort, never fail the loop
+        pass
+    return result
 
 
 def _run_parallel(job: SimulationJob, concurrency: int) -> SimulationJob:
@@ -285,8 +299,15 @@ def _run_parallel(job: SimulationJob, concurrency: int) -> SimulationJob:
         if run.status not in {RunStatus.FINISHED, RunStatus.FAILED, RunStatus.TIMEOUT}
     ]
     errors: list[str] = []
+    # Propagate the current tenant context into worker threads so per-tenant
+    # storage routing holds during parallel execution. Each submission gets its
+    # own copied Context — a single Context cannot be entered by multiple threads
+    # at once.
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        futures = [pool.submit(execute_run, run.id, job) for run in pending]
+        futures = [
+            pool.submit(contextvars.copy_context().run, execute_run, run.id, job)
+            for run in pending
+        ]
         for future in as_completed(futures):
             try:
                 future.result()

@@ -48,7 +48,7 @@ export default function ImprovementChart({ progress }: ImprovementChartProps) {
           <p className="eyebrow">Adaptive hardening</p>
           <h3>Harder sims each round — resilience should climb</h3>
           <p className="muted chart-subtitle">
-            Purple = difficulty ramp · Green = pass rate on adversarial variants · Agent + policies improve together
+            Green = hard-variant scorecard pass rate under rising difficulty · Purple = difficulty ramp
           </p>
         </div>
         <div className="improvement-chart-delta" data-positive={delta >= 0}>

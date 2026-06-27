@@ -19,6 +19,13 @@ _RESULTS: dict[str, dict[str, Any]] = {}
 _SCORECARDS: dict[str, ScorecardResult] = {}
 
 
+def reset_all() -> None:
+    """Test helper — clear in-memory orchestrator runs."""
+    _RUNS.clear()
+    _RESULTS.clear()
+    _SCORECARDS.clear()
+
+
 def _demo_policy_override(
     _run_id: str,
     domain_id: str,

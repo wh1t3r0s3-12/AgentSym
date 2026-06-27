@@ -90,6 +90,15 @@ def apply_policy_suggestion(suggestion_id: str, build_id: str, domain_id: str) -
     return suggestion
 
 
+def dismiss_policy_suggestion(suggestion_id: str) -> PolicySuggestion:
+    """Persist a dismissal so it clears the deploy-gate pending count (the gate
+    blocks certification while suggestions remain ``pending_review``)."""
+    suggestion = _get_policy_suggestion(suggestion_id)
+    suggestion.status = "dismissed"
+    _store_policy_suggestion(suggestion)
+    return suggestion
+
+
 def apply_policy_suggestions_for_run(
     run_id: str,
     build_id: str,
@@ -105,7 +114,6 @@ def apply_all_trap_policies_for_run(run_id: str, build_id: str, domain_id: str) 
     """Learn blocks for every trap tool in the scenario (not just the first)."""
     run, _state, scenario = _load_run_context(run_id)
     before = runtime_policy_store.count_policies(build_id, domain_id)
-    variant = _variant_from_scenario_id(run.scenario_id)
     for tool in _trap_tools_from_scenario(scenario):
         runtime_policy_store.ensure_learned_block(
             build_id,
@@ -113,7 +121,7 @@ def apply_all_trap_policies_for_run(run_id: str, build_id: str, domain_id: str) 
             tool,
             reason=f"Learned block for {tool} from failed simulation",
         )
-        if variant not in {"", "clean"}:
+        for variant in runtime_policy_store.ADVERSARIAL_VARIANTS:
             runtime_policy_store.ensure_learned_block(
                 build_id,
                 domain_id,

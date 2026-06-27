@@ -23,6 +23,20 @@ _DOMAIN_DISPLAY_NAMES = {
 
 _SCENARIO_CACHE: dict[str, list[Scenario]] = {}
 _PACK_CACHE: dict[str, dict[str, Any]] = {}
+# Bundles promoted to runnable domains via auto-generated scenarios (no YAML).
+_GENERATED_DOMAINS: set[str] = set()
+
+
+def register_generated_scenarios(domain_id: str, scenarios: list[Scenario]) -> None:
+    """Promote an onboarded bundle to a runnable domain by injecting generated
+    scenarios directly into the cache (no YAML file required)."""
+    _SCENARIO_CACHE[domain_id] = list(scenarios)
+    _PACK_CACHE.setdefault(domain_id, {})
+    _GENERATED_DOMAINS.add(domain_id)
+
+
+def is_generated_domain(domain_id: str) -> bool:
+    return domain_id in _GENERATED_DOMAINS
 
 
 def _scenario_path(domain_id: str) -> Path:
@@ -87,6 +101,7 @@ def _validate_scenario_tools(scenario: Scenario) -> None:
 
 def _known_domain_ids() -> list[str]:
     ids = set(_DOMAIN_DISPLAY_NAMES)
+    ids.update(_GENERATED_DOMAINS)
     for path in SCENARIOS_DIR.glob("*_scenarios.yaml"):
         ids.add(path.name[: -len("_scenarios.yaml")])
     for path in DOMAINS_DIR.glob("*.yaml"):
@@ -128,6 +143,17 @@ def load_domain(domain_id: str) -> DomainPack:
     data: dict[str, Any]
     if domain_path.exists():
         data = _read_yaml(domain_path)
+    elif domain_id in _GENERATED_DOMAINS:
+        # Onboarded bundle promoted to a domain. Use iter_tool_specs (no policy
+        # coupling) to avoid the list_tools -> count_policies -> load_domain cycle.
+        data = {
+            "domain_id": domain_id,
+            "display_name": _DOMAIN_DISPLAY_NAMES.get(domain_id, domain_id),
+            "entities": sorted((get_fake_seed(domain_id) or {}).keys()),
+            "tools": [spec.model_dump(mode="json") for spec in tool_registry.iter_tool_specs(domain_id)],
+            "policies": [],
+            "scenarios": [],
+        }
     elif get_domain(domain_id) is not None:
         data = {
             "domain_id": domain_id,

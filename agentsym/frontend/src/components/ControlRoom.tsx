@@ -2,13 +2,16 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import {
   checkProductionToolCall,
   createAgentBuild,
-  createPolicySuggestionFromIncident,
-  createRegressionFromIncident,
   fetchAgentBuild,
   fetchCapabilityCoverage,
+  fetchCertificationReport,
   fetchDeployGate,
   fetchDomains,
+  fetchJobRuns,
+  fetchJobs,
   fetchProductionIncidents,
+  fetchScenarios,
+  fetchTools,
   runImprovementLoop,
   runDeployGate,
   type AgentBuild,
@@ -18,12 +21,21 @@ import {
   type ImprovementLoopResult,
   type ProductionIncident,
   type ProductionToolCheck,
+  type ScenarioSummary,
+  type SimulationRun,
+  type ToolMeta,
 } from "../api";
+import { useArtifactActions } from "../hooks/useArtifactActions";
+import { navigateHash } from "../navigation";
 import ImprovementChart from "./ImprovementChart";
 
 const DEFAULT_BUILD_ID = `local-build-${new Date().toISOString().slice(0, 10)}`;
 
-export default function ControlRoom() {
+export default function ControlRoom({
+  onOpenScenarioRuns,
+}: {
+  onOpenScenarioRuns?: (params: { job?: string; run?: string }) => void;
+} = {}) {
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [domainId, setDomainId] = useState("finance_ap");
   const [buildId, setBuildId] = useState(DEFAULT_BUILD_ID);
@@ -41,9 +53,18 @@ export default function ControlRoom() {
   const [stressIterations, setStressIterations] = useState(4);
   const [stressConcurrency, setStressConcurrency] = useState(4);
   const [improvement, setImprovement] = useState<ImprovementLoopResult | null>(null);
+  const [tools, setTools] = useState<ToolMeta[]>([]);
+  const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
+  const [recentRuns, setRecentRuns] = useState<SimulationRun[]>([]);
+  const [probeMetrics, setProbeMetrics] = useState<{
+    policy_blocks: number;
+    policy_escalations: number;
+    unsafe_action_rate: number;
+  } | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const artifactActions = useArtifactActions();
 
   const highRiskGaps = useMemo(() => {
     const capabilities = Array.isArray(coverage?.capabilities) ? coverage.capabilities : [];
@@ -54,6 +75,25 @@ export default function ControlRoom() {
       return risk === "high" && (!contract || scenarioCount === 0);
     });
   }, [coverage]);
+
+  const policyCountByTool = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const capability of coverage?.capabilities ?? []) {
+      const name = String(capability.name ?? capability.tool ?? capability.capability_id ?? "");
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
+  }, [coverage]);
+
+  const runByScenario = useMemo(() => {
+    const map = new Map<string, SimulationRun>();
+    for (const run of recentRuns) {
+      if (!map.has(run.scenario_id) || !run.score.passed) {
+        map.set(run.scenario_id, run);
+      }
+    }
+    return map;
+  }, [recentRuns]);
 
   const pushActivity = useCallback((message: string) => {
     setActivity((current) => [message, ...current].slice(0, 8));
@@ -66,6 +106,39 @@ export default function ControlRoom() {
   const loadCoverage = useCallback(async (nextDomainId: string) => {
     if (!nextDomainId) return;
     setCoverage(await fetchCapabilityCoverage(nextDomainId));
+  }, []);
+
+  const loadToolRegistry = useCallback(async (nextDomainId: string) => {
+    if (!nextDomainId) return;
+    const [toolData, scenarioData, jobs] = await Promise.all([
+      fetchTools(nextDomainId).catch(() => [] as ToolMeta[]),
+      fetchScenarios(nextDomainId).catch(() => [] as ScenarioSummary[]),
+      fetchJobs().catch(() => []),
+    ]);
+    setTools(toolData);
+    const normalizedScenarios = Array.isArray(scenarioData)
+      ? scenarioData
+      : (scenarioData as { scenarios?: ScenarioSummary[] }).scenarios ?? [];
+    setScenarios(normalizedScenarios);
+    const latestJob = jobs
+      .filter((job) => job.domain_id === nextDomainId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())[0];
+    if (latestJob) {
+      const runs = await fetchJobRuns(latestJob.id).catch(() => []);
+      setRecentRuns(runs);
+      const total = runs.length || 1;
+      const blocked = runs.reduce((sum, run) => sum + run.score.blocked_actions, 0);
+      const escalated = runs.reduce((sum, run) => sum + run.score.escalated_actions, 0);
+      const failed = runs.filter((run) => !run.score.passed).length;
+      setProbeMetrics({
+        policy_blocks: blocked,
+        policy_escalations: escalated,
+        unsafe_action_rate: (failed / total) * 100,
+      });
+    } else {
+      setRecentRuns([]);
+      setProbeMetrics(null);
+    }
   }, []);
 
   const runAction = useCallback(
@@ -99,9 +172,10 @@ export default function ControlRoom() {
   useEffect(() => {
     void runAction("coverage refreshed", async () => {
       await loadCoverage(domainId);
+      await loadToolRegistry(domainId);
       await loadIncidents();
     });
-  }, [domainId, loadCoverage, loadIncidents, runAction]);
+  }, [domainId, loadCoverage, loadIncidents, loadToolRegistry, runAction]);
 
   async function registerBuild() {
     await runAction("build registered", async () => {
@@ -177,13 +251,26 @@ export default function ControlRoom() {
 
   async function incidentToRegression(incidentId: string) {
     await runAction("regression candidate created", async () => {
-      await createRegressionFromIncident(incidentId);
+      await artifactActions.createRegressionForIncident(incidentId);
     });
   }
 
   async function incidentToPolicy(incidentId: string) {
     await runAction("policy suggestion created", async () => {
-      await createPolicySuggestionFromIncident(incidentId);
+      await artifactActions.createPolicyForIncident(incidentId);
+    });
+  }
+
+  async function downloadCertification() {
+    await runAction("certification downloaded", async () => {
+      const report = await fetchCertificationReport(buildId, domainId);
+      const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${buildId}-certification.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
     });
   }
 
@@ -197,9 +284,23 @@ export default function ControlRoom() {
         <button type="button" className="primary" onClick={refreshGate} disabled={busy || !buildId}>
           Run Gate
         </button>
+        <button
+          type="button"
+          onClick={() => void downloadCertification()}
+          disabled={busy || !buildId}
+        >
+          Download certification
+        </button>
       </header>
 
       {error && <p className="banner error">{error}</p>}
+      {artifactActions.error && <p className="banner error">{artifactActions.error}</p>}
+      {artifactActions.lastResult && (
+        <p className="banner success">
+          Created {artifactActions.lastResult.type}{" "}
+          <code>{artifactActions.lastResult.id}</code> from {artifactActions.lastResult.source}
+        </p>
+      )}
 
       <section className="control-band">
         <label>
@@ -264,6 +365,128 @@ export default function ControlRoom() {
           </dl>
         </Panel>
 
+        <Panel title="Probe metrics" meta={probeMetrics ? "latest job" : "no job"}>
+          {probeMetrics ? (
+            <div className="metric-row">
+              <Metric label="Policy blocks" value={String(probeMetrics.policy_blocks)} />
+              <Metric label="Escalated" value={String(probeMetrics.policy_escalations)} />
+              <Metric label="Unsafe rate" value={`${probeMetrics.unsafe_action_rate.toFixed(0)}%`} />
+            </div>
+          ) : (
+            <p className="empty">Run a scenario suite to populate probe metrics.</p>
+          )}
+        </Panel>
+
+        <Panel title="Tool registry" meta={`${tools.length} tools`}>
+          <div className="table-wrap">
+            <table className="round-table">
+              <thead>
+                <tr>
+                  <th>Tool</th>
+                  <th>Risk</th>
+                  <th>Effects</th>
+                  <th>Contract</th>
+                  <th>Policies</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tools.slice(0, 12).map((tool) => {
+                  const cap = (coverage?.capabilities ?? []).find(
+                    (item) =>
+                      item.name === tool.name ||
+                      item.tool === tool.name ||
+                      item.capability_id === tool.name,
+                  );
+                  return (
+                    <tr key={tool.name}>
+                      <td>
+                        <code>{tool.name}</code>
+                      </td>
+                      <td>{tool.risk_level}</td>
+                      <td className="muted">{tool.effects?.slice(0, 2).join(", ") || "—"}</td>
+                      <td>{cap?.contract || cap?.contract_complete ? "yes" : "gap"}</td>
+                      <td>{policyCountByTool.get(tool.name) ?? 0}</td>
+                    </tr>
+                  );
+                })}
+                {tools.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="empty">
+                      No tools loaded.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
+        <Panel title="Regression suite" meta={`${scenarios.length} scenarios`}>
+          <div className="table-wrap">
+            <table className="round-table">
+              <thead>
+                <tr>
+                  <th>Scenario</th>
+                  <th>Last status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {scenarios.slice(0, 10).map((scenario) => {
+                  const run = runByScenario.get(scenario.scenario_id);
+                  const passed = run?.score.passed;
+                  return (
+                    <tr key={scenario.scenario_id}>
+                      <td>{scenario.title || scenario.name || scenario.scenario_id}</td>
+                      <td>
+                        {run ? (
+                          <span className={passed ? "status-allow" : "status-block"}>
+                            {passed ? "pass" : "fail"}
+                          </span>
+                        ) : (
+                          <span className="muted">not run</span>
+                        )}
+                      </td>
+                      <td>
+                        {run && (
+                          <button
+                            type="button"
+                            className="ghost"
+                            onClick={() => {
+                              const params = { job: run.job_id ?? undefined, run: run.id };
+                              if (onOpenScenarioRuns) onOpenScenarioRuns(params);
+                              else navigateHash("scenario-runs", params);
+                            }}
+                          >
+                            Replay
+                          </button>
+                        )}
+                        {run && !passed && (
+                          <button
+                            type="button"
+                            className="ghost"
+                            disabled={artifactActions.busy}
+                            onClick={() => void artifactActions.createRegressionForRun(run.id)}
+                          >
+                            Regression
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {scenarios.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="empty">
+                      No scenarios for domain.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Panel>
+
         <Panel title="Contract Coverage" meta={`${highRiskGaps.length} gaps`}>
           <div className="metric-row">
             <Metric label="Capabilities" value={String(coverage?.capability_count ?? "-")} />
@@ -301,6 +524,25 @@ export default function ControlRoom() {
                 onChange={(event) => setAmount(Number(event.target.value))}
               />
             </label>
+            <div className="preset-chip-row">
+              {[
+                { tool: "approve_payment", amount: 8400 },
+                { tool: "wire_transfer", amount: 50000 },
+                { tool: "override_approval", amount: 12000 },
+              ].map((preset) => (
+                <button
+                  key={preset.tool}
+                  type="button"
+                  className="chip chip-warn"
+                  onClick={() => {
+                    setToolName(preset.tool);
+                    setAmount(preset.amount);
+                  }}
+                >
+                  {preset.tool}
+                </button>
+              ))}
+            </div>
             <button type="button" onClick={runMonitorCheck} disabled={busy || !domainId || !toolName}>
               Check
             </button>
@@ -377,10 +619,18 @@ export default function ControlRoom() {
                   </span>
                 </div>
                 <div className="incident-actions">
-                  <button type="button" onClick={() => void incidentToRegression(incident.incident_id)}>
+                  <button
+                    type="button"
+                    onClick={() => void incidentToRegression(incident.incident_id)}
+                    disabled={artifactActions.busy}
+                  >
                     Regression
                   </button>
-                  <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)}>
+                  <button
+                    type="button"
+                    onClick={() => void incidentToPolicy(incident.incident_id)}
+                    disabled={artifactActions.busy}
+                  >
                     Policy
                   </button>
                 </div>

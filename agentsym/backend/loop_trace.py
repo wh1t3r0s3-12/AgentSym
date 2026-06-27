@@ -176,7 +176,7 @@ def _explain_delta(
         explanation = (
             f"Difficulty rose +{diff_delta:.0f}% while resilience fell {res_delta:.0f}%. "
             f"Policy document covers {pct:.0f}% of required trap tools{gap_text}. "
-            f"Pressure index {pressure_index:.1f} means adversarial tests are outpacing current blocks."
+            f"Pressure index {pressure_index:.1f} — policy blocks must improve to match full difficulty ramp."
         )
         return headline, explanation
 
@@ -214,8 +214,8 @@ def _actions_taken(point: dict[str, Any], policies_applied: int, coverage: dict[
     if coverage.get("coverage_gap"):
         actions.append(f"Still need blocks for: {', '.join(coverage['coverage_gap'])}")
     tier = point.get("difficulty_tier")
-    if tier and tier >= 2:
-        actions.append("Tier 2+ — variant-specific blocks enabled for adversarial variants")
+    if tier and tier >= 1:
+        actions.append("Full trap-tool + variant blocks applied to policy document")
     return actions
 
 

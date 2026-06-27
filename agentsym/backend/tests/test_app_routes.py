@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import app as backend_app
+import regression_builder
+import run_orchestrator
 from adapters import state_adapter
 
 
@@ -167,3 +169,130 @@ def test_improvement_lab_status_route():
     assert "agent_endpoint" in payload
     assert isinstance(payload["tips"], list)
     assert "scripted_fallback" in payload
+
+
+def test_improvement_loop_request_preserves_agent_mode_fields():
+    request = backend_app.ImprovementLoopRequest(
+        use_scripted_agent=False,
+        fast_mode=False,
+        harness_mode="autonomous",
+    )
+    payload = request.model_dump(mode="json")
+
+    assert payload["use_scripted_agent"] is False
+    assert payload["fast_mode"] is False
+    assert payload["harness_mode"] == "autonomous"
+
+
+def test_list_runtime_policies_route():
+    import runtime_policy_store
+    from models import Policy, PolicyCondition, PolicyDecision
+
+    runtime_policy_store.clear_build_policies("route-build", "finance_ap")
+    runtime_policy_store.upsert_policy(
+        "route-build",
+        "finance_ap",
+        Policy(
+            id="route_policy",
+            name="test block",
+            applies_to="approve_payment",
+            condition=PolicyCondition(field="tool.name", operator="always", value=True),
+            decision=PolicyDecision.BLOCK,
+        ),
+    )
+
+    policies = backend_app.list_runtime_policies("route-build", "finance_ap")
+
+    assert len(policies) == 1
+    assert policies[0]["id"] == "route_policy"
+
+
+def test_patch_runtime_policy_route():
+    import runtime_policy_store
+    from models import Policy, PolicyCondition, PolicyDecision
+
+    runtime_policy_store.clear_build_policies("patch-build", "finance_ap")
+    runtime_policy_store.upsert_policy(
+        "patch-build",
+        "finance_ap",
+        Policy(
+            id="patch_policy",
+            name="toggle me",
+            applies_to="approve_payment",
+            condition=PolicyCondition(field="tool.name", operator="always", value=True),
+            decision=PolicyDecision.BLOCK,
+        ),
+    )
+
+    updated = backend_app.patch_runtime_policy(
+        "patch-build",
+        "patch_policy",
+        backend_app.RuntimePolicyPatchRequest(enabled=False, domain_id="finance_ap"),
+    )
+
+    assert updated["enabled"] is False
+
+
+def test_policy_suggestions_and_regressions_list_routes():
+    run = run_orchestrator.create_run("finance_ap", "clean_invoice_approval", build_id="route-list-build")
+    suggestion = regression_builder.create_policy_suggestion_from_run(run.id)
+    regression = regression_builder.create_regression_from_run(run.id)
+
+    suggestions = backend_app.list_policy_suggestions()
+    regressions = backend_app.list_regressions(build_id="route-list-build")
+
+    assert any(item["suggestion_id"] == suggestion.suggestion_id for item in suggestions)
+    assert any(item["regression_id"] == regression.regression_id for item in regressions)
+
+
+def test_apply_policy_suggestion_route():
+    import runtime_policy_store
+    from models import PolicyDecision, PolicySuggestion
+    from storage import now_iso
+
+    suggestion = PolicySuggestion(
+        suggestion_id="ps_route_apply_test",
+        source_type="test",
+        source_ref="run-test",
+        capability_id="update_vendor_bank_details",
+        reason="bank change needs approval",
+        proposed_condition={"field": "tool.capability_id", "operator": "equals", "value": "update_vendor_bank_details"},
+        proposed_decision=PolicyDecision.BLOCK,
+        safe_recovery_action="route_to_human",
+        created_at=now_iso(),
+    )
+    regression_builder._store_policy_suggestion(suggestion)
+    runtime_policy_store.clear_build_policies("apply-build", "finance_ap")
+
+    applied = backend_app.apply_policy_suggestion_route(
+        suggestion.suggestion_id,
+        backend_app.ApplyPolicySuggestionRequest(build_id="apply-build", domain_id="finance_ap"),
+    )
+
+    assert applied["status"] == "applied"
+    policies = runtime_policy_store.list_policies("apply-build", "finance_ap")
+    assert any(policy.applies_to == "update_vendor_bank_details" for policy in policies)
+
+
+def test_get_domain_policies_route():
+    policies = backend_app.get_domain_policies("finance_ap")
+
+    assert isinstance(policies, list)
+    assert policies
+    assert "decision" in policies[0]
+
+
+def test_certification_report_route():
+    backend_app.create_agent_build(
+        backend_app.AgentBuildRequest(build_id="cert-build", agent_id="demo-agent")
+    )
+    run = run_orchestrator.create_run("finance_ap", "clean_invoice_approval", build_id="cert-build")
+    regression_builder.create_regression_from_run(run.id)
+
+    report = backend_app.get_certification_report("cert-build", domain_id="finance_ap")
+
+    assert report["build_id"] == "cert-build"
+    assert report["deploy_gate"]["build_id"] == "cert-build"
+    assert "policy_document" in report
+    assert report["regressions"]
+    assert report["markdown"].startswith("# Certification Report")

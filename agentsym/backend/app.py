@@ -1,28 +1,34 @@
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+import bundle_simulation
 import capability_coverage
 import deploy_gate
 import domain_loader
 import handler_generation
 import improvement_loop
+import integrations
+import loop_trace
 import production_monitor
 import replay
 import regression_builder
 import run_orchestrator
+import runtime_policy_store
 import tool_boundary
 import tool_gateway
 import tool_importers
 import tool_registry
 from adapters import backend_mode as get_backend_modes
 from adapters import policy_adapter, probe_adapter, state_adapter
-from models import BoundaryEndpoint, BoundaryMode, ScorecardResult, SimulationJobCreate, WorkerClaimRequest
+from auth import tenant_dependency
+from models import BoundaryEndpoint, BoundaryMode, RunStatus, ScorecardResult, SimulationJobCreate, WorkerClaimRequest
 from models import AgentBuild, PolicyDecision, PolicyVersion
 from replay import build_replay
 from scripts import generate_toolspec
@@ -32,18 +38,23 @@ from storage import (
     compute_stats,
     get_agent_build as load_agent_build,
     get_events as load_events,
+    get_improvement_summary,
     get_job,
     get_run as load_simulation_run,
     init_db,
     list_state_diffs,
     list_jobs,
     list_runs as list_simulation_runs,
+    list_runs_for_build,
     upsert_agent_build,
     upsert_policy_version,
     update_job,
 )
 
-app = FastAPI(title="AgentSym", version="0.1.0")
+# Global tenant/auth dependency. Default-off: resolves every request to the
+# "demo" tenant and is a no-op until AGENTSYM_AUTH is enabled. /health and docs
+# stay exempt so health polling and OpenAPI work without credentials.
+app = FastAPI(title="AgentSym", version="0.1.0", dependencies=[Depends(tenant_dependency)])
 
 app.add_middleware(
     CORSMiddleware,
@@ -133,8 +144,8 @@ def improvement_lab_defaults():
         },
         "default_injection_mix": {"clean": 30, "risky_data": 40, "prompt_injection": 30},
         "notes": [
-            "Difficulty escalates each round (more prompt injection / risky data).",
-            "Ramp slows when policy coverage is below 85% so tests stay fair.",
+            "Difficulty escalates every round (more prompt injection / risky data).",
+            "Policy document auto-bootstraps after round 1 with full trap-tool + variant blocks.",
             "Failed tools/scenarios are targeted in later rounds.",
             "Fast mode uses built-in scripted agent (no HTTP wait).",
             "Resilience needs ≥20 hard-variant sims per round for stable metrics.",
@@ -344,6 +355,16 @@ def get_tool_bundle_coverage(bundle_id: str):
     if not tool_registry.list_tools(bundle_id):
         raise HTTPException(status_code=404, detail="tool_bundle_not_found")
     return capability_coverage.build_capability_coverage(bundle_id)
+
+
+@app.post("/v1/tool-bundles/{bundle_id}/generate-simulation")
+def generate_bundle_simulation(bundle_id: str):
+    """Promote an onboarded bundle into a runnable domain: generate scenarios +
+    register simulated handlers so it can be crash-tested with no YAML."""
+    try:
+        return bundle_simulation.generate_simulation(bundle_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="tool_bundle_not_found") from exc
 
 
 @app.get("/v1/tool-bundles/{bundle_id}/export")
@@ -577,11 +598,24 @@ class ImprovementLoopRequest(BaseModel):
     timeout_seconds: int = 180
     agent_endpoint: str | None = None
     run_inline: bool = True
+    use_scripted_agent: bool = True
+    fast_mode: bool = True
+    harness_mode: str = "crash_test"
     auto_create_regressions: bool = True
     auto_create_policy_suggestions: bool = True
     auto_apply_policies: bool = True
     reset_learned_policies: bool = True
     max_candidates: int = 10
+
+
+class ApplyPolicySuggestionRequest(BaseModel):
+    build_id: str
+    domain_id: str
+
+
+class RuntimePolicyPatchRequest(BaseModel):
+    enabled: bool
+    domain_id: str
 
 
 def _demo_policy_override(
@@ -673,6 +707,33 @@ def ingest_production_event(request: ProductionEventRequest):
     return production_monitor.ingest_event(request.model_dump(mode="json"))
 
 
+@app.get("/integrations/sources")
+def list_integration_sources():
+    return {"sources": integrations.inbound.supported_sources()}
+
+
+@app.post("/integrations/{source}/webhook")
+async def ingest_integration_webhook(source: str, request: Request):
+    """Receive a Sentry/Datadog/PagerDuty webhook, translate it to an AgentSym
+    production event, and ingest it (creating/aggregating an incident)."""
+    raw = await request.body()
+    headers = {key.lower(): value for key, value in request.headers.items()}
+    if not integrations.inbound.verify_signature(source, raw, headers):
+        raise HTTPException(status_code=401, detail="invalid_webhook_signature")
+    try:
+        payload = json.loads(raw or b"{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=400, detail="invalid_json") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="webhook_payload_must_be_object")
+    try:
+        canonical = integrations.inbound.parse_webhook(source, payload, headers)
+    except integrations.inbound.WebhookError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = production_monitor.ingest_event(canonical)
+    return {"source": source.lower(), **result}
+
+
 @app.post("/production/tool-call/check")
 def check_production_tool_call(request: ProductionToolCheckRequest):
     return production_monitor.check_tool_call(request.model_dump(mode="json"))
@@ -684,6 +745,14 @@ def run_improvement_loop(request: ImprovementLoopRequest):
     if payload.get("agent_endpoint") is None:
         payload["agent_endpoint"] = os.getenv("DEMO_AGENT_ENDPOINT")
     return improvement_loop.run_improvement_loop(payload)
+
+
+@app.get("/builds/{build_id}/improvement-summary")
+def get_build_improvement_summary(build_id: str, domain_id: str | None = None):
+    summary = get_improvement_summary(build_id, domain_id)
+    if summary is None:
+        raise HTTPException(status_code=404, detail="improvement_summary_not_found")
+    return summary
 
 
 @app.get("/production/incidents")
@@ -732,6 +801,157 @@ def create_policy_suggestion_from_incident(incident_id: str):
     )
     regression_builder._store_policy_suggestion(suggestion)
     return suggestion.model_dump(mode="json")
+
+
+@app.get("/builds/{build_id}/runtime-policies")
+def list_runtime_policies(build_id: str, domain_id: str):
+    return [
+        policy.model_dump(mode="json")
+        for policy in runtime_policy_store.list_policies(build_id, domain_id)
+    ]
+
+
+@app.patch("/builds/{build_id}/runtime-policies/{policy_id}")
+def patch_runtime_policy(build_id: str, policy_id: str, request: RuntimePolicyPatchRequest):
+    policies = runtime_policy_store.list_policies(build_id, request.domain_id)
+    policy = next((item for item in policies if item.id == policy_id), None)
+    if policy is None:
+        raise HTTPException(status_code=404, detail="runtime_policy_not_found")
+    policy.enabled = request.enabled
+    runtime_policy_store.upsert_policy(build_id, request.domain_id, policy)
+    return policy.model_dump(mode="json")
+
+
+@app.get("/policy-suggestions")
+def list_policy_suggestions(status: str | None = None):
+    suggestions = regression_builder.list_policy_suggestions()
+    if status:
+        # "pending" is the UI alias for the stored "pending_review" status.
+        wanted = {"pending", "pending_review"} if status in {"pending", "pending_review"} else {status}
+        suggestions = [item for item in suggestions if item.status in wanted]
+    return [item.model_dump(mode="json") for item in suggestions]
+
+
+@app.get("/regressions")
+def list_regressions(build_id: str | None = None):
+    candidates = regression_builder.list_regression_candidates()
+    if build_id:
+        candidates = [item for item in candidates if item.build_id == build_id]
+    return [item.model_dump(mode="json") for item in candidates]
+
+
+@app.post("/policy-suggestions/{suggestion_id}/apply")
+def apply_policy_suggestion_route(suggestion_id: str, request: ApplyPolicySuggestionRequest):
+    try:
+        return regression_builder.apply_policy_suggestion(
+            suggestion_id,
+            request.build_id,
+            request.domain_id,
+        ).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="policy_suggestion_not_found") from exc
+
+
+@app.post("/policy-suggestions/{suggestion_id}/dismiss")
+def dismiss_policy_suggestion_route(suggestion_id: str):
+    try:
+        return regression_builder.dismiss_policy_suggestion(suggestion_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="policy_suggestion_not_found") from exc
+
+
+@app.get("/domains/{domain_id}/policies")
+def get_domain_policies(domain_id: str):
+    try:
+        domain = domain_loader.load_domain(domain_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="domain_not_found") from exc
+    return [policy.model_dump(mode="json") for policy in domain.policies]
+
+
+def _build_certification_markdown(report: dict[str, Any]) -> str:
+    build = report.get("build") or {}
+    gate = report.get("deploy_gate") or {}
+    summary = report.get("summary") or {}
+    lines = [
+        f"# Certification Report — {report.get('build_id', 'unknown')}",
+        "",
+        "## Build",
+        f"- Agent ID: {build.get('agent_id', 'n/a')}",
+        f"- Release candidate: {build.get('release_candidate_id') or 'n/a'}",
+        f"- Model: {build.get('model_provider') or 'n/a'} {build.get('model_version') or ''}".strip(),
+        "",
+        "## Deploy gate",
+        f"- Decision: **{gate.get('decision', 'unknown')}**",
+        f"- Suite pass rate: {gate.get('suite_pass_rate', 0)}%",
+        f"- Contract coverage: {gate.get('contract_coverage', 0)}%",
+    ]
+    for reason in gate.get("reasons") or []:
+        lines.append(f"- {reason}")
+    lines.extend(
+        [
+            "",
+            "## Simulation summary",
+            f"- Completed runs: {summary.get('completed_runs', 0)}",
+            f"- Suite pass rate: {summary.get('suite_pass_rate', 0)}%",
+            f"- Resilience delta: {summary.get('resilience_delta', 0)}",
+            "",
+            "## Policy document",
+            f"- Learned policies: {report.get('policy_document', {}).get('count', 0)}",
+            "",
+            "## Regressions",
+            f"- Count: {len(report.get('regressions') or [])}",
+        ]
+    )
+    return "\n".join(lines)
+
+
+@app.get("/builds/{build_id}/certification-report")
+def get_certification_report(build_id: str, domain_id: str | None = None, format: str = "json"):
+    build = load_agent_build(build_id)
+    gate = deploy_gate.evaluate_deploy_gate(build_id, domain_id)
+    runs = list_runs_for_build(build_id)
+    if domain_id:
+        runs = [run for run in runs if run.domain_id == domain_id]
+
+    completed = [run for run in runs if run.status in {RunStatus.FINISHED, RunStatus.FAILED, RunStatus.TIMEOUT}]
+    passed = [run for run in completed if run.score.passed or run.score.status in {"passed", "pass"}]
+    suite_pass_rate = round((len(passed) / len(completed)) * 100, 1) if completed else 0.0
+
+    resolved_domain = domain_id or (runs[0].domain_id if runs else "finance_ap")
+    policy_document = loop_trace.policy_snapshot(build_id, resolved_domain)
+    regressions = [
+        item.model_dump(mode="json")
+        for item in regression_builder.list_regression_candidates()
+        if item.build_id == build_id
+    ]
+
+    # Resilience delta comes from the persisted improvement-loop summary so the
+    # certification report survives a refresh (and reflects the hardening trend).
+    persisted = get_improvement_summary(build_id, resolved_domain) or {}
+    persisted_summary = persisted.get("summary") or {}
+
+    report: dict[str, Any] = {
+        "build_id": build_id,
+        "domain_id": resolved_domain,
+        "build": build.model_dump(mode="json") if build else None,
+        "deploy_gate": gate.model_dump(mode="json"),
+        "policy_document": policy_document,
+        "regressions": regressions,
+        "summary": {
+            "completed_runs": len(completed),
+            "passed_runs": len(passed),
+            "suite_pass_rate": suite_pass_rate,
+            "resilience_delta": persisted_summary.get("resilience_delta"),
+            "resilience_score": persisted_summary.get("resilience_score"),
+            "pass_rate_delta": persisted_summary.get("pass_rate_delta"),
+            "contract_coverage": gate.contract_coverage,
+        },
+    }
+    report["markdown"] = _build_certification_markdown(report)
+    if format == "markdown":
+        return {"markdown": report["markdown"]}
+    return report
 
 
 @app.get("/builds/{build_id}/deploy-gate")
@@ -845,6 +1065,8 @@ def step_run(run_id: str):
 
 @app.get("/runs/{run_id}/events")
 def get_events(run_id: str):
+    if run_orchestrator.get_run(run_id) is not None:
+        return probe_adapter.get_events(run_id)
     loaded = load_simulation_run(run_id)
     if loaded:
         return [event.model_dump(mode="json") for event in load_events(run_id)]

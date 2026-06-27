@@ -11,12 +11,11 @@ def test_injection_mix_escalates_over_rounds():
     assert adaptive_difficulty.difficulty_score(r5) > adaptive_difficulty.difficulty_score(r1)
 
 
-def test_injection_mix_dampens_when_coverage_low():
-    full = adaptive_difficulty.injection_mix_for_round(4, 6, policy_coverage_pct=100.0)
-    damp = adaptive_difficulty.injection_mix_for_round(4, 6, policy_coverage_pct=40.0)
-    assert damp["clean"] >= full["clean"]
-    assert damp["prompt_injection"] <= full["prompt_injection"]
-    assert adaptive_difficulty.difficulty_score(damp) < adaptive_difficulty.difficulty_score(full)
+def test_injection_mix_unaffected_by_coverage():
+    """Difficulty always ramps fully — policy improvement handles the gap, not slower tests."""
+    full = adaptive_difficulty.injection_mix_for_round(4, 6)
+    assert full["prompt_injection"] >= 40
+    assert sum(full.values()) == 100
 
 
 def test_estimate_loop_total_sims():

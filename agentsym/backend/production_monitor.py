@@ -44,11 +44,23 @@ def ingest_event(payload: dict[str, Any]) -> dict[str, Any]:
     incident = _incident_from_event(event, group_key)
     stored_event = insert_production_event(event, group_key)
     stored_incident = upsert_production_incident(incident)
+    notified = _notify_incident(stored_incident)
     return {
         "event": stored_event.model_dump(mode="json"),
         "incident": stored_incident.model_dump(mode="json"),
         "redacted": True,
+        "notified": notified,
     }
+
+
+def _notify_incident(incident: ProductionIncident) -> dict[str, bool]:
+    """Best-effort outbound notification; never breaks ingestion."""
+    try:
+        from integrations import outbound
+
+        return outbound.notify_incident(incident)
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def check_tool_call(payload: dict[str, Any]) -> dict[str, Any]:

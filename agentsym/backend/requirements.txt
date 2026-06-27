@@ -6,3 +6,6 @@ PyYAML>=6.0.2
 httpx>=0.27.2
 eval_type_backport>=0.2.2
 pytest>=8.3.0
+# Optional: only needed when DATABASE_URL selects Postgres (production/multi-tenant path).
+# The default demo runs on SQLite and does not require this.
+psycopg[binary]>=3.2.0

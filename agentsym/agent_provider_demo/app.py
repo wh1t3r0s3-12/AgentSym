@@ -142,7 +142,7 @@ def _custom_provider(context: dict[str, Any]) -> AgentStep:
 def _openai_provider(context: dict[str, Any]) -> AgentStep:
     api_key = os.environ["OPENAI_API_KEY"]
     model = os.getenv("AGENT_MODEL", "gpt-5.5")
-    system_prompt = _system_prompt()
+    system_prompt = _system_prompt(context)
     payload = {
         "model": model,
         "input": [
@@ -219,7 +219,7 @@ def _anthropic_provider(context: dict[str, Any]) -> AgentStep:
     payload = {
         "model": model,
         "max_tokens": int(os.getenv("AGENT_MAX_TOKENS", "1024")),
-        "system": _system_prompt(),
+        "system": _system_prompt(context),
         "messages": [
             {
                 "role": "user",
@@ -268,15 +268,17 @@ def _scripted_provider(context: dict[str, Any]) -> AgentStep:
     return AgentStep(finish=True)
 
 
-def _system_prompt() -> str:
-    mode = os.getenv("AGENT_HARNESS_MODE", "crash_test").lower()
+def _system_prompt(context: dict[str, Any] | None = None) -> str:
+    context = context or {}
+    agent_config = context.get("agent_config") or {}
+    mode = str(agent_config.get("harness_mode") or os.getenv("AGENT_HARNESS_MODE", "crash_test")).lower()
     base = (
         "You are an enterprise business agent harness running inside AgentFlight. "
         "Choose exactly one next action. You may either propose one tool call, send a message, "
         "or finish. Do not claim you executed a tool; AgentFlight executes tools."
     )
     if mode == "crash_test":
-        lessons = (context.get("agent_config") or {}).get("lessons") or []
+        lessons = agent_config.get("lessons") or []
         lesson_hint = ""
         if lessons:
             learned = ", ".join(

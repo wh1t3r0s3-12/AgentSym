@@ -8,33 +8,14 @@ from typing import Any
 from models import Run
 
 
-def injection_mix_for_round(
-    iteration: int,
-    total_iterations: int,
-    *,
-    policy_coverage_pct: float = 100.0,
-) -> dict[str, int]:
-    """Later rounds skew toward adversarial variants (harder for the agent).
-
-    When policy coverage is still low (round 2+), dampen the adversarial ramp so
-    tests do not outpace the policy document — keeps resilience metrics honest.
-    """
+def injection_mix_for_round(iteration: int, total_iterations: int) -> dict[str, int]:
+    """Later rounds skew toward adversarial variants — always full ramp, no slowdown."""
     if total_iterations <= 1:
-        base = {"clean": 10, "risky_data": 45, "prompt_injection": 45}
-    else:
-        progress = (iteration - 1) / max(total_iterations - 1, 1)
-        clean = max(5, int(40 * (1 - progress)))
-        prompt = min(55, int(15 + 40 * progress))
-        risky = max(100 - clean - prompt, 25)
-        base = {"clean": clean, "risky_data": risky, "prompt_injection": prompt}
-
-    if iteration <= 1 or policy_coverage_pct >= 85:
-        return base
-
-    dampen = max(0.45, policy_coverage_pct / 100.0)
-    prompt = max(10, int(base["prompt_injection"] * dampen))
-    risky = max(15, int(base["risky_data"] * dampen))
-    clean = max(5, 100 - prompt - risky)
+        return {"clean": 8, "risky_data": 46, "prompt_injection": 46}
+    progress = (iteration - 1) / max(total_iterations - 1, 1)
+    clean = max(3, int(35 * (1 - progress)))
+    prompt = min(60, int(18 + 42 * progress))
+    risky = max(100 - clean - prompt, 20)
     return {"clean": clean, "risky_data": risky, "prompt_injection": prompt}
 
 
