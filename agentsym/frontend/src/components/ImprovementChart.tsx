@@ -14,8 +14,8 @@ export default function ImprovementChart({ progress }: ImprovementChartProps) {
   }
 
   const width = 560;
-  const height = 260;
-  const padding = { top: 28, right: 24, bottom: 40, left: 48 };
+  const height = 185;
+  const padding = { top: 18, right: 18, bottom: 30, left: 42 };
   const chartWidth = width - padding.left - padding.right;
   const chartHeight = height - padding.top - padding.bottom;
   const maxX = Math.max(progress.length - 1, 1);
@@ -45,11 +45,8 @@ export default function ImprovementChart({ progress }: ImprovementChartProps) {
     <div className="improvement-chart">
       <div className="improvement-chart-header">
         <div>
-          <p className="eyebrow">Adaptive hardening</p>
-          <h3>Harder sims each round — resilience should climb</h3>
-          <p className="muted chart-subtitle">
-            Purple = difficulty ramp · Green = pass rate on adversarial variants · Agent + policies improve together
-          </p>
+          <p className="eyebrow">Trend under harder tests</p>
+          <h3>Resilience vs. difficulty</h3>
         </div>
         <div className="improvement-chart-delta" data-positive={delta >= 0}>
           {delta >= 0 ? "+" : ""}
@@ -57,7 +54,7 @@ export default function ImprovementChart({ progress }: ImprovementChartProps) {
         </div>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Adaptive improvement chart">
-        {[0, 25, 50, 75, 100].map((tick) => (
+        {[0, 50, 100].map((tick) => (
           <g key={tick}>
             <line
               x1={padding.left}
@@ -95,17 +92,10 @@ export default function ImprovementChart({ progress }: ImprovementChartProps) {
         <span>
           <i className="legend-swatch legend-pass" /> Resilience (hard variants)
         </span>
-        <span>
-          <i className="legend-swatch legend-difficulty" /> Difficulty
-        </span>
-        <span>
-          Difficulty {diffStart.toFixed(0)}% → {diffEnd.toFixed(0)}%
-        </span>
+        <span>Difficulty {diffStart.toFixed(0)}% to {diffEnd.toFixed(0)}%</span>
         <span>
           Hard sims (last round): {progress[progress.length - 1]?.sim_stats?.hard_run_count ?? "—"}
         </span>
-        <span>Policy cover: {progress[progress.length - 1]?.policy_coverage_pct?.toFixed(0) ?? "—"}%</span>
-        <span>Agent lessons: {progress[progress.length - 1]?.agent_lessons ?? 0}</span>
       </div>
     </div>
   );

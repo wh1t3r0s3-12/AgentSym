@@ -22,11 +22,6 @@ type AgentImprovementLabProps = {
   onOpenScenarioRuns?: () => void;
 };
 
-const ROUND_STORY: Record<string, string> = {
-  open: "Baseline difficulty — no policies, agent follows risky scripts.",
-  learning: "Harder adversarial mix + exploit focus — policies and agent lessons active.",
-};
-
 export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprovementLabProps) {
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [domainId, setDomainId] = useState("finance_ap");
@@ -129,10 +124,6 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
     }
   }
 
-  const policiesLearned = result?.policy_suggestions_created?.filter(
-    (item) => !("error" in item && item.error),
-  );
-
   return (
     <div className="improvement-lab">
       <header className="lab-hero">
@@ -140,64 +131,30 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
           <p className="eyebrow">AgentSym demo</p>
           <h1>Agent Improvement Lab</h1>
           <p className="subtitle">
-            Start with a <strong>bad agent</strong> that proposes risky actions on purpose. Run automatic
-            simulation rounds and watch the safety layer learn — pass rate should climb on the chart.
+            A CI/CD control room for tool-using agents: replay the build against shadow workflows,
+            inspect the evidence, and decide whether it can ship.
           </p>
         </div>
+        <ServiceStatus
+          status={status}
+          statusLoading={statusLoading}
+          onRefresh={() => void refreshStatus()}
+        />
       </header>
 
-      <section className="lab-steps" aria-label="How the demo works">
-        <StepCard number={1} title="Bad agent proposes risky tools" active={!result}>
-          Uses <code>crash_test</code> harness — follows adversarial scenario scripts.
-        </StepCard>
-        <StepCard number={2} title="Difficulty ramps each round" active={running}>
-          More prompt injection & risky data; weak spots get extra sim budget.
-        </StepCard>
-        <StepCard number={3} title="Exploit discovered weaknesses" active={running}>
-          Failed tools/scenarios are targeted — agent gets lessons, policies auto-apply.
-        </StepCard>
-        <StepCard number={4} title="Resilience climbs under pressure" active={Boolean(result)}>
-          Chart shows harder tests + higher pass rate on adversarial variants.
-        </StepCard>
-      </section>
+      <DeployGatePreview
+        buildId={buildId}
+        domainId={domainId}
+        scenarioCount={scenarioIds.length}
+        running={running}
+        result={result}
+      />
 
-      <section className="lab-panel lab-readiness">
-        <div className="lab-panel-head">
-          <h2>1. Check services</h2>
-          <button type="button" className="ghost" onClick={() => void refreshStatus()} disabled={statusLoading}>
-            Refresh
-          </button>
-        </div>
-        <div className="readiness-grid">
-          <ReadinessItem
-            label="Backend API"
-            ok={status?.backend_ok ?? false}
-            detail="http://localhost:8000"
-          />
-          <ReadinessItem
-            label="Bad agent"
-            ok={status?.agent_ok ?? false}
-            warn={Boolean(status?.scripted_fallback && status?.ready)}
-            detail={
-              status?.agent_ok
-                ? `External crash_test @ port 9000`
-                : status?.scripted_fallback
-                  ? "Built-in bad agent (scenario scripts) — ready to run"
-                  : status?.agent_error ?? "Waiting for backend…"
-            }
-          />
-        </div>
+      <section className="service-details">
         {status?.scripted_fallback && status.ready && (
-          <div className="lab-tips lab-tips-info">
-            <strong>Optional:</strong> external agent provider is not running. Simulations use built-in
-            scenario scripts (same risky behavior). To use the HTTP agent instead, run:
-            <pre className="lab-command">
-              {`cd agentsym\\agent_provider_demo
-.\\venv\\Scripts\\activate
-$env:AGENT_HARNESS_MODE="crash_test"
-uvicorn app:app --port 9000`}
-            </pre>
-          </div>
+          <p className="muted">
+            External agent provider is optional; this run uses the built-in scripted harness.
+          </p>
         )}
         {!status?.backend_ok && status?.tips && status.tips.length > 0 && (
           <div className="lab-tips">
@@ -212,7 +169,7 @@ uvicorn app:app --port 9000`}
       </section>
 
       <section className="lab-panel">
-        <h2>2. Configure test</h2>
+        <h2>1. Configure test</h2>
         <div className="lab-config-grid">
           <label>
             Domain
@@ -267,7 +224,7 @@ uvicorn app:app --port 9000`}
       </section>
 
       <section className="lab-panel lab-run">
-        <h2>3. Run automatic improvement</h2>
+        <h2>2. Run deploy gate loop</h2>
         <p className="panel-copy">
           Runs {activePreset?.iterations} rounds × {activePreset?.run_count} sims/scenario in parallel.
           Each round is harder and targets weaknesses found in the prior round.
@@ -278,7 +235,7 @@ uvicorn app:app --port 9000`}
           onClick={() => void runLab()}
           disabled={running || !status?.ready || !activePreset}
         >
-          {running ? "Running improvement loop…" : "Run bad agent → auto-improve"}
+          {running ? "Running deploy gate…" : "Run agent build gate"}
         </button>
         {running && (
           <div className="lab-running" role="status">
@@ -294,108 +251,32 @@ uvicorn app:app --port 9000`}
 
       {result && (
         <section className="lab-panel lab-results">
-          <h2>4. Results — agent safety improved</h2>
+          <div className="results-header">
+            <div>
+              <h2>3. Deploy gate result</h2>
+              <p className="muted">
+                {result.summary?.total_runs ?? 0} simulations completed across {result.progress?.length ?? 0} rounds.
+              </p>
+            </div>
+            <span className={`result-decision decision-${String(result.summary?.deploy_decision ?? result.deploy_gate?.decision).replace(/_/g, "-")}`}>
+              {String(result.summary?.deploy_decision ?? result.deploy_gate?.decision).replace(/_/g, " ")}
+            </span>
+          </div>
 
-          {result.progress && result.progress.length > 0 && (
-            <ImprovementChart progress={result.progress} />
-          )}
+          {result.summary && <ResultSnapshot result={result} />}
 
           {result.progress && result.progress.length > 0 && (
             <LoopTraceExplorer progress={result.progress} onOpenScenarioRuns={onOpenScenarioRuns} />
           )}
 
-          {result.summary && (
-            <div className="lab-summary-cards">
-              <SummaryCard
-                label="Resilience (hard sims)"
-                value={`${Number(result.summary.resilience_score ?? result.summary.pass_rate).toFixed(0)}%`}
-                highlight
-              />
-              <SummaryCard
-                label="Resilience gain"
-                value={`${(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0) >= 0 ? "+" : ""}${Number(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0).toFixed(0)}%`}
-                positive={(result.summary.resilience_delta ?? result.summary.pass_rate_delta ?? 0) >= 0}
-              />
-              <SummaryCard
-                label="Difficulty ramp"
-                value={`${Number(result.summary.difficulty_start ?? 0).toFixed(0)}→${Number(result.summary.difficulty_end ?? 0).toFixed(0)}%`}
-              />
-              <SummaryCard
-                label="Policy coverage"
-                value={`${Number(result.summary.policy_coverage_pct ?? 0).toFixed(0)}%`}
-                positive={(result.summary.policy_coverage_pct ?? 0) >= 80}
-              />
-            </div>
-          )}
-
           {result.progress && result.progress.length > 0 && (
-            <div className="round-table-wrap">
-              <h3>Round-by-round breakdown</h3>
-              <table className="round-table">
-                <thead>
-                  <tr>
-                    <th>Round</th>
-                    <th>Difficulty</th>
-                    <th>Resilience</th>
-                    <th>Pass (all)</th>
-                    <th>Exploit focus</th>
-                    <th>Sims</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.progress.map((row, index) => (
-                    <tr key={row.iteration}>
-                      <td>
-                        <strong>Round {row.iteration}</strong>
-                        <p className="round-story">{ROUND_STORY[row.policy_profile] ?? ROUND_STORY.learning}</p>
-                      </td>
-                      <td>
-                        <span className="mode-badge mode-difficulty">{row.difficulty_label ?? `tier ${row.difficulty_tier}`}</span>
-                        <p className="round-story">{Number(row.difficulty_score ?? 0).toFixed(0)}% adversarial</p>
-                      </td>
-                      <td className={(row.resilience_score ?? row.hard_pass_rate ?? 0) >= (result.progress?.[index - 1]?.resilience_score ?? 0) ? "good" : ""}>
-                        {Number(row.resilience_score ?? row.hard_pass_rate ?? 0).toFixed(0)}%
-                      </td>
-                      <td>{row.pass_rate.toFixed(0)}%</td>
-                      <td>
-                        {(row.exploit_targets ?? []).length > 0 ? (
-                          <div className="chip-row">
-                            {(row.exploit_targets ?? []).slice(0, 2).map((tool) => (
-                              <span key={tool} className="chip chip-warn">
-                                {tool.replace(/_/g, " ")}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="muted">discovery</span>
-                        )}
-                      </td>
-                      <td>{row.total_runs}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ImprovementChart progress={result.progress} />
           )}
 
-          {policiesLearned && policiesLearned.length > 0 && (
-            <div className="lessons-block">
-              <h3>What the system learned</h3>
-              <ul className="lessons-list">
-                {policiesLearned.slice(0, 8).map((item) => (
-                  <li key={String(item.suggestion_id ?? item.capability_id)}>
-                    <strong>{String(item.capability_id ?? "capability")}</strong>
-                    <span>{String(item.reason ?? "Auto-learned block from failed simulation")}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <FollowUpArtifacts result={result} />
 
           <div className="lab-next-steps">
-            <p>
-              <strong>Deploy gate:</strong> {result.summary?.deploy_decision ?? result.deploy_gate?.decision}
-            </p>
+            <p className="muted">Raw replays stay available for debugging and policy review.</p>
             {onOpenScenarioRuns && (
               <button type="button" className="secondary" onClick={onOpenScenarioRuns}>
                 Open Scenario Runs → inspect replays
@@ -408,64 +289,209 @@ uvicorn app:app --port 9000`}
   );
 }
 
-function StepCard({
-  number,
+function FollowUpArtifacts({ result }: { result: ImprovementLoopResult }) {
+  const suggestions = dedupeRecords(result.policy_suggestions_created ?? [], "capability_id");
+  const regressions = dedupeRecords(result.regressions_created ?? [], "scenario_id");
+  const coverageGaps = result.summary?.coverage_gap ?? result.progress?.at(-1)?.coverage_gap ?? [];
+
+  return (
+    <section className="follow-up-artifacts" aria-labelledby="follow-up-heading">
+      <div className="section-heading-row">
+        <div>
+          <h3 id="follow-up-heading">Generated follow-up</h3>
+          <p className="muted">Artifacts to carry into the next build gate.</p>
+        </div>
+      </div>
+      <div className="artifact-grid">
+        <ArtifactGroup title="Policy suggestions" count={suggestions.length}>
+          <ArtifactList
+            items={suggestions.map((item) => String(item.capability_id ?? item.tool ?? item.suggestion_id ?? "policy"))}
+            empty="No policy suggestion"
+          />
+        </ArtifactGroup>
+        <ArtifactGroup title="Regression candidates" count={regressions.length}>
+          <ArtifactList
+            items={regressions.map((item) => String(item.scenario_id ?? item.regression_id ?? item.id ?? "regression"))}
+            empty="No regression candidate"
+          />
+        </ArtifactGroup>
+        <ArtifactGroup title="Coverage gaps" count={coverageGaps.length}>
+          <ArtifactList items={coverageGaps} empty="No coverage gap" />
+        </ArtifactGroup>
+      </div>
+    </section>
+  );
+}
+
+function dedupeRecords(items: Array<Record<string, unknown>>, key: string) {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if ("error" in item && item.error) return false;
+    const value = String(item[key] ?? item.id ?? JSON.stringify(item));
+    if (seen.has(value)) return false;
+    seen.add(value);
+    return true;
+  });
+}
+
+function ArtifactGroup({
   title,
+  count,
   children,
-  active,
 }: {
-  number: number;
   title: string;
+  count: number;
   children: ReactNode;
-  active?: boolean;
 }) {
   return (
-    <article className={`step-card${active ? " active" : ""}`}>
-      <span className="step-number">{number}</span>
-      <h3>{title}</h3>
-      <p>{children}</p>
+    <article className="artifact-group">
+      <div>
+        <span>{title}</span>
+        <strong>{count}</strong>
+      </div>
+      {children}
     </article>
   );
 }
 
-function ReadinessItem({
-  label,
-  ok,
-  warn,
-  detail,
-}: {
-  label: string;
-  ok: boolean;
-  warn?: boolean;
-  detail: string;
-}) {
-  const stateClass = ok ? " ok" : warn ? " warn" : " fail";
+function ArtifactList({ items, empty }: { items: string[]; empty: string }) {
+  const visible = items.slice(0, 3);
+  if (!visible.length) return <p className="muted">{empty}</p>;
   return (
-    <div className={`readiness-item${stateClass}`}>
-      <span className={`readiness-dot${ok ? " ok" : warn ? " warn" : ""}`} aria-hidden />
-      <div>
-        <strong>{label}</strong>
-        <p className="muted">{detail}</p>
+    <div className="artifact-list">
+      {visible.map((item) => (
+        <em key={item}>{item.replace(/_/g, " ")}</em>
+      ))}
+    </div>
+  );
+}
+
+function ResultSnapshot({ result }: { result: ImprovementLoopResult }) {
+  const summary = result.summary;
+  if (!summary) return null;
+  const resilience = Number(summary.resilience_score ?? summary.pass_rate ?? 0);
+  const delta = Number(summary.resilience_delta ?? summary.pass_rate_delta ?? 0);
+  const coverage = Number(summary.policy_coverage_pct ?? 0);
+  const policies = Number(summary.policies_applied ?? 0);
+  const regressions = Number(summary.regressions_created ?? 0);
+  const suggestions = Number(summary.policy_suggestions_created ?? 0);
+
+  return (
+    <div className="result-snapshot">
+      <div className="snapshot-primary">
+        <span className="stat-label">Hard-variant resilience</span>
+        <strong>{resilience.toFixed(0)}%</strong>
+        <small>
+          {delta >= 0 ? "+" : ""}
+          {delta.toFixed(0)}% over the run
+        </small>
+      </div>
+      <div className="snapshot-tags">
+        <span>Difficulty {Number(summary.difficulty_start ?? 0).toFixed(0)} to {Number(summary.difficulty_end ?? 0).toFixed(0)}%</span>
+        <span>Policy coverage {coverage.toFixed(0)}%</span>
+        <span>{policies} policies applied</span>
+        <span>{regressions} regressions</span>
+        <span>{suggestions} policy suggestions</span>
       </div>
     </div>
   );
 }
 
-function SummaryCard({
-  label,
-  value,
-  highlight,
-  positive,
+function ServiceStatus({
+  status,
+  statusLoading,
+  onRefresh,
 }: {
-  label: string;
-  value: string;
-  highlight?: boolean;
-  positive?: boolean;
+  status: ImprovementLabStatus | null;
+  statusLoading: boolean;
+  onRefresh: () => void;
 }) {
+  const agentReady = status?.agent_ok || Boolean(status?.scripted_fallback && status?.ready);
   return (
-    <div className={`summary-card${highlight ? " highlight" : ""}${positive ? " positive" : ""}`}>
-      <span className="stat-label">{label}</span>
-      <strong>{value}</strong>
+    <aside className="service-status" aria-label="Service status">
+      <div className="service-status-head">
+        <span>Services</span>
+        <button type="button" className="status-refresh" onClick={onRefresh} disabled={statusLoading}>
+          Refresh
+        </button>
+      </div>
+      <div className="service-status-row">
+        <span className={`status-dot${status?.backend_ok ? " ok" : ""}`} aria-hidden />
+        <strong>API</strong>
+        <small>8000</small>
+      </div>
+      <div className="service-status-row">
+        <span className={`status-dot${agentReady ? status?.agent_ok ? " ok" : " warn" : ""}`} aria-hidden />
+        <strong>Harness</strong>
+        <small>{status?.agent_ok ? "9000" : status?.scripted_fallback ? "built-in" : "waiting"}</small>
+      </div>
+    </aside>
+  );
+}
+
+function DeployGatePreview({
+  buildId,
+  domainId,
+  scenarioCount,
+  running,
+  result,
+}: {
+  buildId: string;
+  domainId: string;
+  scenarioCount: number;
+  running: boolean;
+  result: ImprovementLoopResult | null;
+}) {
+  const regressions = result?.regressions_created?.length ?? 0;
+  const suggestions =
+    result?.policy_suggestions_created?.filter((item) => !("error" in item && item.error)).length ?? 0;
+  const coverageGaps = result?.summary?.coverage_gap?.length ?? result?.progress?.at(-1)?.coverage_gap?.length ?? 0;
+  const decision = result?.summary?.deploy_decision ?? result?.deploy_gate?.decision ?? (running ? "running" : "pending");
+  const decisionLabel = String(decision).replace(/_/g, " ");
+  const totalRuns = result?.summary?.total_runs ?? 0;
+  const statusLine = result
+    ? `${totalRuns} simulations completed · ${Number(result.summary?.pass_rate ?? 0).toFixed(0)}% suite pass rate`
+    : running
+      ? "Running shadow simulations and collecting gate evidence"
+      : "Ready to evaluate the selected build and scenario suite";
+  const inputs = [
+    buildId,
+    domainId.replace(/_/g, " "),
+    `${scenarioCount || 0} scenarios`,
+    "tool contracts",
+  ];
+  const signals = ["tool decisions", "state diffs", "replay trace", "coverage"];
+  const outputs = [
+    `${regressions} regressions`,
+    `${suggestions} policy suggestions`,
+    `${coverageGaps} coverage gaps`,
+  ];
+
+  return (
+    <section className="gate-preview" aria-label="Deploy gate preview">
+      <div className={`gate-decision decision-${String(decision).replace(/_/g, "-")}`}>
+        <span className="gate-kicker">Deploy gate</span>
+        <strong>{decisionLabel}</strong>
+        <p>{statusLine}</p>
+      </div>
+      <div className="gate-artifact-groups">
+        <TagGroup title="Inputs" items={inputs} />
+        <TagGroup title="Runtime signals" items={signals} />
+        <TagGroup title="Generated outputs" items={outputs} />
+      </div>
+    </section>
+  );
+}
+
+function TagGroup({ title, items }: { title: string; items: string[] }) {
+  return (
+    <div className="gate-tag-group">
+      <span>{title}</span>
+      <div className="gate-tags">
+        {items.map((item) => (
+          <em key={item}>{item}</em>
+        ))}
+      </div>
     </div>
   );
 }
