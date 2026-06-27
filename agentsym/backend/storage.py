@@ -114,6 +114,15 @@ def init_db() -> None:
               source_ref TEXT,
               created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS build_runtime_policies (
+              policy_id TEXT NOT NULL,
+              build_id TEXT NOT NULL,
+              domain_id TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              source_suggestion_id TEXT,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (build_id, domain_id, policy_id)
+            );
             CREATE TABLE IF NOT EXISTS production_events (
               event_id TEXT PRIMARY KEY,
               payload TEXT NOT NULL,

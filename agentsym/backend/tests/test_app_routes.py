@@ -149,3 +149,21 @@ def test_batch_tool_route_function_executes_sequence():
     assert response["summary"]["state_counts"]["refunds_issued"] == 1
     state = state_adapter.get_run_state("route-batch")
     assert state["refunds_issued"] == [{"customer_id": "C-1", "amount": 40}]
+
+
+def test_improvement_lab_defaults_route():
+    payload = backend_app.improvement_lab_defaults()
+
+    assert "finance_ap" in payload["scenarios_by_domain"]
+    assert "quick" in payload["presets"]
+    assert payload["default_injection_mix"]["risky_data"] >= 0
+
+
+def test_improvement_lab_status_route():
+    payload = backend_app.improvement_lab_status()
+
+    assert payload["backend_ok"] is True
+    assert payload["ready"] is True
+    assert "agent_endpoint" in payload
+    assert isinstance(payload["tips"], list)
+    assert "scripted_fallback" in payload

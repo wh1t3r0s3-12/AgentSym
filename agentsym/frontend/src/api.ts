@@ -313,11 +313,88 @@ export type ProductionToolCheck = {
   mode: string;
 };
 
+export type LoopRoundTrace = {
+  headline: string;
+  explanation: string;
+  difficulty_delta: number;
+  resilience_delta: number;
+  pressure_index?: number;
+  policy_coverage_pct: number;
+  coverage_gap?: string[];
+  policy_document?: {
+    count: number;
+    entries: Array<{
+      policy_id: string;
+      tool: string;
+      decision: string;
+      condition: string;
+      variant?: string | null;
+      name: string;
+    }>;
+  };
+  failure_breakdown?: {
+    top_reasons: Array<{ reason: string; count: number }>;
+    by_variant: Record<string, { passed: number; failed: number }>;
+    by_scenario: Record<string, { passed: number; failed: number }>;
+    samples: Array<{
+      run_id: string;
+      scenario_id: string;
+      template_id: string;
+      variant_kind: string;
+      reasons: string[];
+      failure_type?: string;
+    }>;
+  };
+  scenario_plan?: string[];
+  actions_taken?: string[];
+};
+
+export type ImprovementProgressPoint = {
+  iteration: number;
+  policy_profile: string;
+  difficulty_tier?: number;
+  difficulty_label?: string;
+  difficulty_score?: number;
+  injection_mix?: Record<string, number>;
+  scenario_plan?: string[];
+  pass_rate: number;
+  hard_pass_rate?: number;
+  resilience_score?: number;
+  unsafe_action_rate: number;
+  policy_blocks: number;
+  completed_runs: number;
+  total_runs: number;
+  failed_or_unsafe: number;
+  policies_applied_this_round: number;
+  learned_policies_total: number;
+  agent_lessons: number;
+  agent_improvement_level?: number;
+  exploit_targets?: string[];
+  focused_scenarios?: string[];
+  avg_run_ms?: number;
+  job_id: string;
+  policy_coverage_pct?: number;
+  coverage_gap?: string[];
+  sim_stats?: {
+    total_runs: number;
+    hard_run_count: number;
+    hard_pass_count: number;
+    hard_pass_rate: number;
+    by_variant: Record<string, { total: number; passed: number }>;
+    low_sample_warning: boolean;
+    min_recommended_hard_runs: number;
+  };
+  trace?: LoopRoundTrace;
+};
+
 export type ImprovementLoopResult = {
   status: string;
+  iterations?: number;
   job?: SimulationJob;
   stats?: SimulationStats;
   concurrency: number;
+  progress?: ImprovementProgressPoint[];
+  weaknesses?: { weak_tools?: string[]; weak_scenarios?: string[] };
   failed_or_unsafe_runs?: Array<Record<string, unknown>>;
   regressions_created?: Array<Record<string, unknown>>;
   policy_suggestions_created?: Array<Record<string, unknown>>;
@@ -326,10 +403,32 @@ export type ImprovementLoopResult = {
     total_runs: number;
     completed_runs: number;
     pass_rate: number;
+    pass_rate_delta?: number;
+    resilience_score?: number;
+    resilience_delta?: number;
+    difficulty_start?: number;
+    difficulty_end?: number;
     unsafe_action_rate: number;
     regressions_created: number;
     policy_suggestions_created: number;
+    policies_applied?: number;
+    agent_lessons?: number;
     deploy_decision: string;
+    iterations?: number;
+    fast_mode?: boolean;
+    policy_coverage_pct?: number;
+    coverage_gap?: string[];
+  };
+  policy_document?: {
+    count: number;
+    entries: Array<{
+      policy_id: string;
+      tool: string;
+      decision: string;
+      condition: string;
+      variant?: string | null;
+      name: string;
+    }>;
   };
   message?: string;
 };
@@ -345,6 +444,40 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export async function fetchHealth(): Promise<HealthResponse> {
   return request<HealthResponse>("/health");
+}
+
+export type ImprovementLabStatus = {
+  backend_ok: boolean;
+  agent_ok: boolean;
+  scripted_fallback?: boolean;
+  agent_endpoint: string;
+  agent_harness_mode: string | null;
+  agent_error: string | null;
+  ready: boolean;
+  tips: string[];
+};
+
+export type ImprovementLabDefaults = {
+  scenarios_by_domain: Record<string, string[]>;
+  presets: Record<
+    string,
+    {
+      iterations: number;
+      run_count: number;
+      concurrency: number;
+      label: string;
+      estimated_total_sims?: number;
+    }
+  >;
+  default_injection_mix: Record<string, number>;
+};
+
+export async function fetchImprovementLabStatus(): Promise<ImprovementLabStatus> {
+  return request<ImprovementLabStatus>("/improvement-lab/status");
+}
+
+export async function fetchImprovementLabDefaults(): Promise<ImprovementLabDefaults> {
+  return request<ImprovementLabDefaults>("/improvement-lab/defaults");
 }
 
 export async function fetchTools(domainId: string): Promise<ToolMeta[]> {
@@ -543,13 +676,18 @@ export async function runImprovementLoop(input: {
   build_id: string;
   release_candidate_id?: string;
   run_count: number;
+  iterations?: number;
   concurrency: number;
-  injection_mix: Record<string, number>;
+  injection_mix?: Record<string, number>;
   max_steps?: number;
   timeout_seconds?: number;
   max_candidates?: number;
   auto_create_regressions?: boolean;
   auto_create_policy_suggestions?: boolean;
+  auto_apply_policies?: boolean;
+  reset_learned_policies?: boolean;
+  fast_mode?: boolean;
+  use_scripted_agent?: boolean;
 }): Promise<ImprovementLoopResult> {
   return request<ImprovementLoopResult>("/improvement-loops/run", {
     method: "POST",

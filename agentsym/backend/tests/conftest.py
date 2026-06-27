@@ -8,6 +8,9 @@ from adapters import policy_adapter, probe_adapter, state_adapter
 
 def _clear_cicd_artifacts():
     storage.ensure_db()
+    import runtime_policy_store
+
+    runtime_policy_store.ensure_table()
     with storage.connect() as conn:
         for table in (
             "policy_suggestions",
@@ -15,6 +18,7 @@ def _clear_cicd_artifacts():
             "regression_candidates",
             "production_events",
             "production_incidents",
+            "build_runtime_policies",
         ):
             conn.execute(f"DELETE FROM {table}")
 

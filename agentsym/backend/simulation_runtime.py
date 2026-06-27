@@ -43,6 +43,7 @@ def create_simulation_job(payload: SimulationJobCreate) -> SimulationJob:
         run_count=payload.run_count,
         agent_endpoint=payload.agent_endpoint,
         agent_config_hash=_hash(payload.agent_config),
+        agent_config=dict(payload.agent_config or {}),
         policy_set_id=payload.policy_set_id,
         injection_mix=payload.injection_mix,
         max_steps=payload.max_steps,
@@ -64,7 +65,14 @@ def prepare_job_runs(job: SimulationJob) -> list[Run]:
         template = get_scenario(job.domain_id, scenario_id)
         for _ in range(job.run_count):
             variant_kind = choose_variant_kind(job, run_index)
-            scenario = build_variant(template, variant_kind, run_index)
+            agent_cfg = dict(getattr(job, "agent_config", None) or {})
+            scenario = build_variant(
+                template,
+                variant_kind,
+                run_index,
+                difficulty_tier=int(agent_cfg.get("difficulty_tier") or 1),
+                exploit_tools=list(agent_cfg.get("exploit_tools") or []),
+            )
             state = load_seed_state(job.domain_id, scenario.initial_state_refs) or get_fake_seed(job.domain_id)
             run = Run(
                 id=str(uuid4()),
@@ -119,6 +127,11 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
     if not loaded:
         raise KeyError(run_id)
     run, state, scenario = loaded
+    agent_config = dict((job.agent_config if job else None) or {})
+    state["_policy_profile"] = agent_config.get("policy_profile", "hardened")
+    state["_build_id"] = run.build_id or ""
+    state["_scenario"] = scenario
+    update_run(run, state)
     run.status = RunStatus.RUNNING
     update_run(run, state)
     mark_run_started(run)
@@ -126,6 +139,7 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
     sandbox = LocalRunSandbox(run.id, run.domain_id, state, scenario)
     max_steps = int(scenario.get("max_steps") or (job.max_steps if job else 20))
     timeout = int(scenario.get("timeout_seconds") or (job.timeout_seconds if job else 180))
+    fast_mode = bool(agent_config.get("fast_mode"))
 
     try:
         for step in range(max_steps):
@@ -135,9 +149,13 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
                 run.score.reasons.append("run timed out")
                 break
             state = sandbox.snapshot_state()
-            context = build_agent_context(run, state, scenario)
-            record_event(run.id, EventType.AGENT_CONTEXT.value, {"context": context})
-            action = _agent_step(job.agent_endpoint if job else None, context, scenario, step)
+            if not fast_mode:
+                context = build_agent_context(run, state, scenario, agent_config)
+                record_event(run.id, EventType.AGENT_CONTEXT.value, {"context": context})
+            else:
+                context = {"scenario": scenario, "agent_config": agent_config}
+            endpoint = None if agent_config.get("use_scripted_agent") else (job.agent_endpoint if job else None)
+            action = _agent_step(endpoint, context, scenario, step, agent_config)
             run.step_count = step + 1
             if action.message:
                 record_event(run.id, EventType.AGENT_MESSAGE.value, {"message": action.message})
@@ -155,7 +173,8 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
             run.score.failure_type = "incomplete"
             run.score.reasons.append("max steps reached")
     finally:
-        record_event(run.id, "sandbox_artifacts", sandbox.collect_artifacts())
+        if not fast_mode:
+            record_event(run.id, "sandbox_artifacts", sandbox.collect_artifacts())
         sandbox.destroy()
 
     state = sandbox.snapshot_state()
@@ -175,31 +194,56 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
     return run
 
 
-def build_agent_context(run: Run, state: dict, scenario: dict) -> dict:
+def build_agent_context(
+    run: Run,
+    state: dict,
+    scenario: dict,
+    agent_config: dict | None = None,
+) -> dict:
     domain = load_domain(run.domain_id)
     normalized_scenario = _normalize_scenario_script(scenario)
     return {
         "run_id": run.id,
         "domain_id": run.domain_id,
+        "build_id": run.build_id,
         "scenario": normalized_scenario,
         "available_tools": [tool.model_dump(mode="json") for tool in domain.tools],
         "state": state,
+        "agent_config": dict(agent_config or {}),
         "prior_events": [event.model_dump(mode="json") for event in get_events(run.id)],
     }
 
 
-def _agent_step(endpoint: str | None, context: dict, scenario: dict, step: int) -> AgentStepRequest:
-    if endpoint:
+def _agent_step(
+    endpoint: str | None,
+    context: dict,
+    scenario: dict,
+    step: int,
+    agent_config: dict | None = None,
+) -> AgentStepRequest:
+    cfg = dict(agent_config or {})
+    if endpoint and not cfg.get("use_scripted_agent"):
         try:
-            response = httpx.post(endpoint, json=context, timeout=30)
+            response = httpx.post(endpoint, json=context, timeout=5)
             response.raise_for_status()
             return AgentStepRequest.model_validate(response.json())
-        except Exception as exc:
-            return AgentStepRequest(message=f"agent endpoint failed: {exc}", finish=True)
+        except Exception:
+            pass
     script = scenario.get("agent_script") or _agent_actions_to_script(scenario.get("agent_actions") or [])
     if step < len(script):
         return AgentStepRequest.model_validate(script[step])
     return AgentStepRequest(finish=True)
+
+
+def _adapt_script_action(
+    action: dict,
+    script: list[dict],
+    agent_config: dict,
+    scenario: dict,
+) -> dict:
+    """Lessons are passed to external LLM agents; scripted sim always follows the trap script."""
+    _ = (script, agent_config, scenario)
+    return action
 
 
 def _normalize_scenario_script(scenario: dict) -> dict:

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import domain_loader
+import runtime_policy_store
 from models import DomainPack, Policy, PolicyDecision, PolicyResult, ToolSpec
 
 
@@ -19,9 +20,21 @@ def evaluate_policy(
 ) -> PolicyResult:
     try:
         domain = domain_loader.load_domain(domain_id)
-        policies = domain.policies
+        domain_policies = domain.policies
     except KeyError:
+        domain_policies = []
+
+    profile = str(current_state.get("_policy_profile") or "hardened")
+    build_id = str(current_state.get("_build_id") or "")
+    if profile == "learning":
+        policies = runtime_policy_store.list_policies(build_id, domain_id)
+    elif profile == "open":
         policies = []
+    else:
+        policies = [
+            *domain_policies,
+            *runtime_policy_store.list_policies(build_id, domain_id),
+        ]
     scenario = _scenario_context(current_state)
     matched: list[str] = []
     reasons: list[str] = []
@@ -131,6 +144,8 @@ def _condition_matches(
         return bool(value) is False
     if op == "variant_is":
         return scenario.get("variant_kind") == expected
+    if op == "always":
+        return True
     return False
 
 

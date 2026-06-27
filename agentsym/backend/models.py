@@ -471,6 +471,7 @@ class SimulationJob(BaseModel):
     status: JobStatus = JobStatus.PENDING
     agent_endpoint: str | None = None
     agent_config_hash: str | None = None
+    agent_config: dict[str, Any] = Field(default_factory=dict)
     policy_set_id: str = "default"
     injection_mix: dict[str, int] = Field(default_factory=dict)
     max_steps: int = 20

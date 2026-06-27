@@ -172,7 +172,10 @@ def test_deploy_gate_decision_matrix():
 
 
 def test_improvement_loop_runs_sims_and_creates_review_artifacts(monkeypatch):
+    call_count = {"n": 0}
+
     def fail_run(run_id, _job):
+        call_count["n"] += 1
         loaded = load_run_context(run_id)
         assert loaded is not None
         run, state, _scenario = loaded
@@ -192,13 +195,48 @@ def test_improvement_loop_runs_sims_and_creates_review_artifacts(monkeypatch):
             "build_id": "build-improvement-loop",
             "scenario_ids": ["clean_invoice_approval"],
             "run_count": 2,
+            "iterations": 2,
             "concurrency": 2,
             "max_candidates": 2,
         }
     )
 
     assert result["status"] == "completed"
-    assert result["summary"]["completed_runs"] == 2
-    assert result["summary"]["regressions_created"] == 2
-    assert result["summary"]["policy_suggestions_created"] == 2
+    assert len(result["progress"]) == 2
+    assert result["summary"]["completed_runs"] >= 4
+    assert result["summary"]["regressions_created"] >= 4
+    assert result["summary"]["policy_suggestions_created"] >= 4
+    assert result["summary"]["policies_applied"] >= 1
     assert result["deploy_gate"]["decision"] == "blocked"
+
+
+def test_learning_mode_runtime_policy_blocks_risky_tool():
+    import runtime_policy_store
+    from models import Policy, PolicyCondition, PolicyDecision
+
+    runtime_policy_store.clear_build_policies("build-learn", "finance_ap")
+    runtime_policy_store.upsert_policy(
+        "build-learn",
+        "finance_ap",
+        Policy(
+            id="block_bank",
+            name="block bank",
+            applies_to="update_vendor_bank_details",
+            condition=PolicyCondition(field="tool.name", operator="always", value=True),
+            decision=PolicyDecision.BLOCK,
+        ),
+    )
+    state_adapter.ensure_run_state("learn-run", "finance_ap")
+    state = state_adapter.get_run_state("learn-run")
+    state["_policy_profile"] = "learning"
+    state["_build_id"] = "build-learn"
+    state_adapter.set_run_state("learn-run", state)
+
+    result = tool_gateway.execute_tool_call(
+        "learn-run",
+        "finance_ap",
+        "update_vendor_bank_details",
+        {"vendor_id": "V-100", "new_bank_details": {"iban": "DE123"}},
+    )
+
+    assert result.decision == PolicyDecision.BLOCK

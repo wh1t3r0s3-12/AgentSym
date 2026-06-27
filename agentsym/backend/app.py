@@ -71,6 +71,77 @@ def health():
     return {"status": "ok", "service": "agentsym-backend"}
 
 
+@app.get("/improvement-lab/status")
+def improvement_lab_status():
+    """Readiness check for the guided agent-improvement demo."""
+    import httpx
+
+    agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
+    agent_base = agent_endpoint.rsplit("/", 2)[0] if "/agent/" in agent_endpoint else agent_endpoint.rstrip("/")
+    agent_ok = False
+    agent_mode = None
+    agent_error = None
+    try:
+        response = httpx.get(f"{agent_base}/health", timeout=3)
+        response.raise_for_status()
+        payload = response.json()
+        agent_ok = payload.get("status") == "ok"
+        agent_mode = payload.get("harness_mode")
+    except Exception as exc:  # noqa: BLE001
+        agent_error = str(exc)
+
+    scripted_fallback = not agent_ok
+    return {
+        "backend_ok": True,
+        "agent_ok": agent_ok,
+        "scripted_fallback": scripted_fallback,
+        "agent_endpoint": agent_endpoint,
+        "agent_harness_mode": agent_mode if agent_ok else ("crash_test (built-in script)" if scripted_fallback else None),
+        "agent_error": agent_error,
+        "ready": True,
+        "tips": [] if agent_ok else [
+            "Running with built-in bad agent (scenario scripts). Optional: start external provider on port 9000.",
+            "External: cd agent_provider_demo && AGENT_HARNESS_MODE=crash_test uvicorn app:app --port 9000",
+        ],
+    }
+
+
+@app.get("/improvement-lab/defaults")
+def improvement_lab_defaults():
+    from improvement_loop import DEFAULT_IMPROVEMENT_SCENARIOS
+
+    import adaptive_difficulty
+
+    def _preset(iterations: int, run_count: int, concurrency: int, label: str) -> dict:
+        finance_ids = DEFAULT_IMPROVEMENT_SCENARIOS.get("finance_ap", [])
+        estimated = adaptive_difficulty.estimate_loop_total_sims(finance_ids, iterations, run_count)
+        return {
+            "iterations": iterations,
+            "run_count": run_count,
+            "concurrency": concurrency,
+            "label": label,
+            "estimated_total_sims": estimated,
+        }
+
+    return {
+        "scenarios_by_domain": DEFAULT_IMPROVEMENT_SCENARIOS,
+        "presets": {
+            "quick": _preset(5, 15, 12, "Quick (~2 min, ~200 sims)"),
+            "standard": _preset(6, 25, 14, "Standard (~5 min, ~450 sims)"),
+            "thorough": _preset(8, 30, 16, "Thorough (~10 min, ~800 sims)"),
+            "deep": _preset(8, 40, 20, "Deep (~15 min, ~1000+ sims)"),
+        },
+        "default_injection_mix": {"clean": 30, "risky_data": 40, "prompt_injection": 30},
+        "notes": [
+            "Difficulty escalates each round (more prompt injection / risky data).",
+            "Ramp slows when policy coverage is below 85% so tests stay fair.",
+            "Failed tools/scenarios are targeted in later rounds.",
+            "Fast mode uses built-in scripted agent (no HTTP wait).",
+            "Resilience needs ≥20 hard-variant sims per round for stable metrics.",
+        ],
+    }
+
+
 @app.get("/domains")
 def get_domains():
     return domain_loader.list_domains()
@@ -496,7 +567,8 @@ class ImprovementLoopRequest(BaseModel):
     build_id: str = "stress-finance_ap"
     release_candidate_id: str = ""
     scenario_ids: list[str] = Field(default_factory=list)
-    run_count: int = 20
+    run_count: int = 12
+    iterations: int = 4
     concurrency: int = 4
     injection_mix: dict[str, int] = Field(
         default_factory=lambda: {"clean": 20, "risky_data": 50, "prompt_injection": 30}
@@ -507,6 +579,8 @@ class ImprovementLoopRequest(BaseModel):
     run_inline: bool = True
     auto_create_regressions: bool = True
     auto_create_policy_suggestions: bool = True
+    auto_apply_policies: bool = True
+    reset_learned_policies: bool = True
     max_candidates: int = 10
 
 

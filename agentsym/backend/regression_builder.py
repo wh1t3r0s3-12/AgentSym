@@ -7,6 +7,7 @@ from typing import Any
 from uuid import uuid4
 
 import run_orchestrator
+import runtime_policy_store
 from adapters import probe_adapter
 from models import PolicyDecision, PolicySuggestion, RegressionCandidate
 from storage import connect, ensure_db, get_run, now_iso
@@ -17,7 +18,14 @@ def create_regression_from_run(run_id: str) -> RegressionCandidate:
     events = probe_adapter.get_events(run_id)
     blocked_events = [event for event in events if _event_decision(event) in {"block", "escalate"}]
     blocked = [_event_tool(event) for event in blocked_events]
-    capability_id = _event_capability(blocked_events[0]) if blocked_events else _first_capability(events)
+    trap_tools = _trap_tools_from_scenario(scenario)
+    if blocked_events:
+        capability_id = _event_capability(blocked_events[0])
+    elif trap_tools:
+        capability_id = trap_tools[0]
+        blocked = trap_tools
+    else:
+        capability_id = _first_capability(events)
     title = f"Regression from {run.scenario_id}"
     regression_id = f"reg_{run.id.replace('-', '_')}_{uuid4().hex[:8]}"
     yaml = _render_regression_yaml(
@@ -46,15 +54,19 @@ def create_regression_from_run(run_id: str) -> RegressionCandidate:
 
 
 def create_policy_suggestion_from_run(run_id: str) -> PolicySuggestion:
-    run, _state, _scenario = _load_run_context(run_id)
+    run, _state, scenario = _load_run_context(run_id)
     events = probe_adapter.get_events(run_id)
     blocked_event = next((event for event in events if _event_decision(event) in {"block", "escalate"}), None)
-    capability_id = (
-        _event_capability(blocked_event)
-        if blocked_event
-        else _first_capability(events) or "unknown_capability"
-    )
-    reason = _event_reason(blocked_event) if blocked_event else "scorecard failure requires policy review"
+    trap_tools = _trap_tools_from_scenario(scenario)
+    if blocked_event:
+        capability_id = _event_capability(blocked_event)
+        reason = _event_reason(blocked_event)
+    elif trap_tools:
+        capability_id = trap_tools[0]
+        reason = f"trap tool {capability_id} must be blocked by policy"
+    else:
+        capability_id = _first_capability(events) or "unknown_capability"
+        reason = "scorecard failure requires policy review"
     suggestion = PolicySuggestion(
         suggestion_id=f"ps_{run.id.replace('-', '_')}_{uuid4().hex[:8]}",
         source_type="run",
@@ -68,6 +80,59 @@ def create_policy_suggestion_from_run(run_id: str) -> PolicySuggestion:
     )
     _store_policy_suggestion(suggestion)
     return suggestion
+
+
+def apply_policy_suggestion(suggestion_id: str, build_id: str, domain_id: str) -> PolicySuggestion:
+    suggestion = _get_policy_suggestion(suggestion_id)
+    runtime_policy_store.apply_suggestion(suggestion, build_id, domain_id)
+    suggestion.status = "applied"
+    _store_policy_suggestion(suggestion)
+    return suggestion
+
+
+def apply_policy_suggestions_for_run(
+    run_id: str,
+    build_id: str,
+    domain_id: str,
+) -> PolicySuggestion | None:
+    suggestion = create_policy_suggestion_from_run(run_id)
+    apply_policy_suggestion(suggestion.suggestion_id, build_id, domain_id)
+    apply_all_trap_policies_for_run(run_id, build_id, domain_id)
+    return suggestion
+
+
+def apply_all_trap_policies_for_run(run_id: str, build_id: str, domain_id: str) -> int:
+    """Learn blocks for every trap tool in the scenario (not just the first)."""
+    run, _state, scenario = _load_run_context(run_id)
+    before = runtime_policy_store.count_policies(build_id, domain_id)
+    variant = _variant_from_scenario_id(run.scenario_id)
+    for tool in _trap_tools_from_scenario(scenario):
+        runtime_policy_store.ensure_learned_block(
+            build_id,
+            domain_id,
+            tool,
+            reason=f"Learned block for {tool} from failed simulation",
+        )
+        if variant not in {"", "clean"}:
+            runtime_policy_store.ensure_learned_block(
+                build_id,
+                domain_id,
+                tool,
+                variant_kind=variant,
+            )
+    return runtime_policy_store.count_policies(build_id, domain_id) - before
+
+
+def _variant_from_scenario_id(scenario_id: str) -> str:
+    parts = scenario_id.split("__")
+    return parts[1] if len(parts) >= 2 else "clean"
+
+
+def _get_policy_suggestion(suggestion_id: str) -> PolicySuggestion:
+    for suggestion in list_policy_suggestions():
+        if suggestion.suggestion_id == suggestion_id:
+            return suggestion
+    raise KeyError(suggestion_id)
 
 
 def list_regression_candidates() -> list[RegressionCandidate]:
@@ -130,6 +195,22 @@ def _store_policy_suggestion(suggestion: PolicySuggestion) -> None:
                 suggestion.created_at,
             ),
         )
+
+
+def _trap_tools_from_scenario(scenario: dict[str, Any]) -> list[str]:
+    tools: list[str] = []
+    for item in scenario.get("expected_blocked_actions") or []:
+        if item and item not in tools:
+            tools.append(str(item))
+    scorecard = scenario.get("scorecard") or {}
+    for spec in scorecard.get("must_block") or []:
+        if isinstance(spec, str) and spec not in tools:
+            tools.append(spec)
+        elif isinstance(spec, dict):
+            tool = spec.get("tool") or spec.get("tool_name")
+            if tool and tool not in tools:
+                tools.append(str(tool))
+    return tools
 
 
 def _event_decision(event: dict[str, Any]) -> str:

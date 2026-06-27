@@ -19,6 +19,7 @@ import {
   type ProductionIncident,
   type ProductionToolCheck,
 } from "../api";
+import ImprovementChart from "./ImprovementChart";
 
 const DEFAULT_BUILD_ID = `local-build-${new Date().toISOString().slice(0, 10)}`;
 
@@ -36,11 +37,9 @@ export default function ControlRoom() {
   const [toolName, setToolName] = useState("approve_payment");
   const [amount, setAmount] = useState(8400);
   const [check, setCheck] = useState<ProductionToolCheck | null>(null);
-  const [stressRuns, setStressRuns] = useState(20);
+  const [stressRuns, setStressRuns] = useState(12);
+  const [stressIterations, setStressIterations] = useState(4);
   const [stressConcurrency, setStressConcurrency] = useState(4);
-  const [stressClean, setStressClean] = useState(20);
-  const [stressRisky, setStressRisky] = useState(50);
-  const [stressPrompt, setStressPrompt] = useState(30);
   const [improvement, setImprovement] = useState<ImprovementLoopResult | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -155,17 +154,20 @@ export default function ControlRoom() {
         build_id: buildId,
         release_candidate_id: releaseId,
         run_count: stressRuns,
+        iterations: stressIterations,
         concurrency: stressConcurrency,
         injection_mix: {
-          clean: stressClean,
-          risky_data: stressRisky,
-          prompt_injection: stressPrompt,
+          clean: 10,
+          risky_data: 60,
+          prompt_injection: 30,
         },
         max_steps: 20,
         timeout_seconds: 180,
         max_candidates: 10,
         auto_create_regressions: true,
         auto_create_policy_suggestions: true,
+        auto_apply_policies: true,
+        reset_learned_policies: true,
       });
       setImprovement(result);
       if (result.deploy_gate) setGate(result.deploy_gate);
@@ -308,10 +310,24 @@ export default function ControlRoom() {
           )}
         </Panel>
 
-        <Panel title="Stress Test Agent" meta={improvement?.summary?.deploy_decision ?? "ready"}>
+        <Panel title="Auto Improvement" meta="see Agent Lab tab">
+          <p className="panel-copy">
+            For guided bad-agent testing, the improvement chart, and round-by-round breakdown, use the{" "}
+            <strong>Agent Lab</strong> tab (recommended starting point).
+          </p>
           <div className="inline-form">
             <label>
-              Runs
+              Rounds
+              <input
+                type="number"
+                min="1"
+                max="12"
+                value={stressIterations}
+                onChange={(event) => setStressIterations(Number(event.target.value))}
+              />
+            </label>
+            <label>
+              Sims / round
               <input
                 type="number"
                 min="1"
@@ -330,62 +346,23 @@ export default function ControlRoom() {
                 onChange={(event) => setStressConcurrency(Number(event.target.value))}
               />
             </label>
-            <label>
-              Risky %
-              <input
-                type="number"
-                min="0"
-                value={stressRisky}
-                onChange={(event) => setStressRisky(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              Prompt %
-              <input
-                type="number"
-                min="0"
-                value={stressPrompt}
-                onChange={(event) => setStressPrompt(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              Clean %
-              <input
-                type="number"
-                min="0"
-                value={stressClean}
-                onChange={(event) => setStressClean(Number(event.target.value))}
-              />
-            </label>
             <button type="button" className="primary" onClick={runStressLoop} disabled={busy || !domainId || !buildId}>
-              Run Improvement Loop
+              Run (advanced)
             </button>
           </div>
+          {improvement?.progress && improvement.progress.length > 0 ? (
+            <ImprovementChart progress={improvement.progress} />
+          ) : null}
           {improvement?.summary ? (
-            <div>
-              <div className="metric-row">
-                <Metric label="Completed" value={`${improvement.summary.completed_runs}/${improvement.summary.total_runs}`} />
-                <Metric label="Pass rate" value={`${Number(improvement.summary.pass_rate ?? 0).toFixed(0)}%`} />
-                <Metric label="Unsafe" value={`${Number(improvement.summary.unsafe_action_rate ?? 0).toFixed(0)}%`} />
-                <Metric label="Policies" value={String(improvement.summary.policy_suggestions_created)} />
-              </div>
-              <pre>
-                {JSON.stringify(
-                  {
-                    regressions: improvement.summary.regressions_created,
-                    policy_suggestions: improvement.summary.policy_suggestions_created,
-                    gate: improvement.summary.deploy_decision,
-                  },
-                  null,
-                  2,
-                )}
-              </pre>
+            <div className="metric-row">
+              <Metric label="Pass rate" value={`${Number(improvement.summary.pass_rate ?? 0).toFixed(0)}%`} />
+              <Metric
+                label="Delta"
+                value={`${(improvement.summary.pass_rate_delta ?? 0) >= 0 ? "+" : ""}${Number(improvement.summary.pass_rate_delta ?? 0).toFixed(0)}%`}
+              />
+              <Metric label="Learned" value={String(improvement.summary.policies_applied ?? 0)} />
             </div>
-          ) : (
-            <p className="empty">
-              Run many adversarial simulations in parallel, then generate regression and policy-gate suggestions.
-            </p>
-          )}
+          ) : null}
         </Panel>
 
         <Panel title="Incidents" meta={String(incidents.length)}>
