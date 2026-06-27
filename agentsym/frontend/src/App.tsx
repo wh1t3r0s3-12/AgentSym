@@ -1,30 +1,33 @@
-import { useEffect, useState } from "react";
-import { fetchHealth } from "./api";
+import { useState } from "react";
+import FakeAgentDemo from "./components/FakeAgentDemo";
+import ScenarioRunner from "./components/ScenarioRunner";
 import "./App.css";
 
-function App() {
-  const [health, setHealth] = useState<string>("checking...");
-  const [error, setError] = useState<string | null>(null);
+type TabId = "playground" | "scenario-runs";
 
-  useEffect(() => {
-    fetchHealth()
-      .then((data) => setHealth(`${data.status} (${data.service})`))
-      .catch((err: Error) => setError(err.message));
-  }, []);
+function App() {
+  const [activeTab, setActiveTab] = useState<TabId>("playground");
 
   return (
     <main className="app">
-      <h1>AgentSym</h1>
-      <p className="tagline">CI/CD for tool-using business agents</p>
-      <section className="status-card">
-        <h2>Backend</h2>
-        {error ? (
-          <p className="error">{error}</p>
-        ) : (
-          <p className="ok">{health}</p>
-        )}
-        <p className="hint">Step B0 — repo shell is running.</p>
-      </section>
+      <nav className="tab-shell" aria-label="AgentSym demo tabs">
+        <button
+          type="button"
+          className={activeTab === "playground" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("playground")}
+        >
+          Playground
+        </button>
+        <button
+          type="button"
+          className={activeTab === "scenario-runs" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("scenario-runs")}
+        >
+          Scenario Runs
+        </button>
+      </nav>
+
+      {activeTab === "playground" ? <FakeAgentDemo /> : <ScenarioRunner />}
     </main>
   );
 }

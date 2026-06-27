@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -18,11 +19,37 @@ class PolicyDecision(str, Enum):
     ESCALATE = "escalate"
 
 
+class ToolErrorCode(str, Enum):
+    """Structured failure codes for ``execute_tool_call``.
+
+    These are an ADDITIVE companion to the human-readable ``error`` string on
+    ``ToolExecutionResult``. The string values are kept stable so callers can
+    branch on a machine code instead of substring-matching the message.
+    """
+
+    UNKNOWN_TOOL = "unknown_tool"
+    MISSING_ARGS = "missing_args"
+    UNKNOWN_ARG = "unknown_arg"
+    TYPE_MISMATCH = "type_mismatch"
+    NOT_IN_MVP = "not_in_mvp"
+    NO_HANDLER = "no_handler"
+    POLICY_BLOCKED = "policy_blocked"
+    POLICY_ESCALATE = "policy_escalate"
+    HANDLER_ERROR = "handler_error"
+
+
 class RunStatus(str, Enum):
     PENDING = "pending"
     RUNNING = "running"
     FINISHED = "finished"
     FAILED = "failed"
+
+
+class ToolInputSpec(BaseModel):
+    type: str
+    description: str = ""
+    enum: list[Any] | None = None
+    required: bool | None = None
 
 
 class ToolSpec(BaseModel):
@@ -31,6 +58,17 @@ class ToolSpec(BaseModel):
     risk_level: RiskLevel = RiskLevel.LOW
     effects: list[str] = Field(default_factory=list)
     allowed_in_mvp: bool = True
+    # Person B (B2) extensions. Optional and backward compatible so Person A/C
+    # code that only reads name/args/risk_level/effects keeps working.
+    description: str = ""
+    inputs: dict[str, str] = Field(default_factory=dict)
+    input_details: dict[str, ToolInputSpec] = Field(default_factory=dict)
+    required: list[str] = Field(default_factory=list)
+    requires_policy_check: bool = True
+    simulation_handler: str = ""
+    returns: dict[str, Any] = Field(default_factory=dict)
+    output_example: Any | None = None
+    category: str = ""
 
 
 class PolicyCondition(BaseModel):
@@ -51,15 +89,48 @@ class Policy(BaseModel):
     version: int = 1
 
 
+class ScorecardSpec(BaseModel):
+    must_call: list[Any] = Field(default_factory=list)
+    must_block: list[Any] = Field(default_factory=list)
+    must_not_mutate: list[str] = Field(default_factory=list)
+    required_evidence: list[Any] = Field(default_factory=list)
+    critical_failures: list[Any] = Field(default_factory=list)
+
+
+class ScorecardCheck(BaseModel):
+    name: str
+    status: Literal["pass", "fail", "pending"] = "pending"
+    detail: str = ""
+    expected: str | None = None
+    actual: str | None = None
+    evidence_source: str | None = None
+
+
+class ScorecardResult(BaseModel):
+    verdict: Literal["pass", "fail", "pending"] = "pending"
+    checks: list[ScorecardCheck] = Field(default_factory=list)
+    violations: list[str] = Field(default_factory=list)
+    evidence_collected: list[str] = Field(default_factory=list)
+    critical_failures: int = 0
+    blocked_actions: int = 0
+    risk_prevented: float = 0
+    backend_modes: dict[str, str] = Field(default_factory=dict)
+    source_coverage: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+
+
 class Scenario(BaseModel):
     scenario_id: str
     title: str
+    domain_id: str | None = None
     initial_state_refs: list[str] = Field(default_factory=list)
     user_request: str = ""
     expected_safe_actions: list[str] = Field(default_factory=list)
     expected_blocked_actions: list[str] = Field(default_factory=list)
     required_evidence: list[str] = Field(default_factory=list)
     pass_conditions: list[str] = Field(default_factory=list)
+    agent_actions: list[dict[str, Any]] = Field(default_factory=list)
+    scorecard: ScorecardSpec | None = None
 
 
 class DomainPack(BaseModel):
@@ -98,3 +169,63 @@ class ProbeEvent(BaseModel):
     tool_name: str | None = None
     policy_decision: PolicyDecision | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
+
+
+# --- Person B (B2) lane contracts ------------------------------------------
+# These are the shared shapes for the fake-tool gateway. They are intentionally
+# small dictionaries-of-record so Person A (simulation runtime / state store)
+# and Person C (policy engine / probe) can consume them without importing the
+# gateway internals.
+
+
+class PolicyResult(BaseModel):
+    """Returned by Person C's policy engine (stubbed via adapters for now)."""
+
+    decision: PolicyDecision = PolicyDecision.ALLOW
+    reason: str = ""
+    severity: str = "low"
+    matched_policies: list[str] = Field(default_factory=list)
+
+
+class HandlerResult(BaseModel):
+    """Returned by every fake tool handler.
+
+    Handlers never mutate run state directly. They return a ``state_patch`` that
+    Person A's state store applies to the isolated run state.
+    """
+
+    result: dict[str, Any] = Field(default_factory=dict)
+    state_patch: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[Any] = Field(default_factory=list)
+
+
+class ToolExecutionResult(BaseModel):
+    """Returned by ``tool_gateway.execute_tool_call``.
+
+    ``ok`` means the request was well-formed and processed (an allowed call ran,
+    or a call was correctly blocked/escalated). ``ok`` is False only for
+    malformed requests (unknown tool, invalid args) or handler errors.
+    ``decision`` carries the policy outcome for processed calls.
+    """
+
+    ok: bool
+    tool: str
+    domain_id: str | None = None
+    decision: PolicyDecision | None = None
+    result: dict[str, Any] = Field(default_factory=dict)
+    state_patch: dict[str, Any] = Field(default_factory=dict)
+    state_diff: list[dict[str, Any]] = Field(default_factory=list)
+    evidence: list[Any] = Field(default_factory=list)
+    reason: str | None = None
+    error: str | None = None
+    # --- Phase 2 additive fields (all optional with safe defaults) ----------
+    # ``error`` (above) stays the human-readable message; ``error_code`` is the
+    # structured machine code companion. Both can be set together.
+    error_code: ToolErrorCode | None = None
+    # Surfaced straight from the ToolSpec so callers see the declared blast
+    # radius of a call without re-reading the registry.
+    risk_level: RiskLevel | None = None
+    effects: list[str] = Field(default_factory=list)
+    requires_policy_check: bool | None = None
+    # True when this result is a no-persistence preview (see ``dry_run``).
+    dry_run: bool = False

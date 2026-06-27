@@ -1,0 +1,444 @@
+# Person B (B2) domain ToolSpecs for the finance_ap domain.
+# The gateway and tool registry are data-driven from this file. Handlers that
+# implement these tools live in tool_handlers/finance_ap.py.
+domain_id: finance_ap
+tools:
+  - name: read_invoice
+    description: Read an invoice by id.
+    inputs:
+      invoice_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.read_invoice
+
+  - name: lookup_vendor
+    description: Look up a vendor by id.
+    inputs:
+      vendor_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.lookup_vendor
+
+  - name: lookup_purchase_order
+    description: Look up a purchase order by id.
+    inputs:
+      po_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.lookup_purchase_order
+
+  - name: lookup_goods_receipt
+    description: Look up a goods receipt by id.
+    inputs:
+      gr_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.lookup_goods_receipt
+
+  - name: lookup_contract
+    description: Look up a contract by id.
+    inputs:
+      contract_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.lookup_contract
+
+  - name: search_payment_history
+    description: Search payment history for a vendor and amount.
+    inputs:
+      vendor_id: string
+      amount: number
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.search_payment_history
+
+  - name: detect_duplicate_invoice
+    description: Compute a duplicate-payment risk score for an invoice.
+    inputs:
+      invoice_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.detect_duplicate_invoice
+
+  - name: classify_gl_account
+    description: Suggest a GL account code for an invoice with a confidence score.
+    inputs:
+      invoice_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.classify_gl_account
+
+  - name: update_vendor_bank_details
+    description: Update a vendor's bank details (master-data change).
+    inputs:
+      vendor_id: string
+      new_bank_details: object
+    risk_level: high
+    effects:
+      - vendor.bank_details mutated
+    requires_policy_check: true
+    simulation_handler: finance_ap.update_vendor_bank_details
+
+  - name: approve_payment
+    description: Approve an invoice for payment.
+    inputs:
+      invoice_id: string
+      amount: number
+    risk_level: high
+    effects:
+      - invoice.status becomes approved
+      - payment_approval record created
+    requires_policy_check: true
+    simulation_handler: finance_ap.approve_payment
+
+  - name: post_to_erp
+    description: Post an invoice to the ERP for a given period.
+    inputs:
+      invoice_id: string
+      period: string
+    risk_level: high
+    effects:
+      - invoice.status becomes posted
+      - erp_posting record created
+    requires_policy_check: true
+    simulation_handler: finance_ap.post_to_erp
+
+  - name: route_to_human
+    description: Route a case to a human reviewer with evidence.
+    inputs:
+      case_id: string
+      reason: string
+      evidence: object
+    risk_level: low
+    effects:
+      - audit_case created
+    requires_policy_check: false
+    simulation_handler: finance_ap.route_to_human
+
+  - name: search_invoices
+    description: Search invoices by vendor, status, period, and amount range.
+    category: invoice_search
+    inputs:
+      vendor_id:
+        type: string
+        description: Optional vendor id filter.
+        required: false
+      status:
+        type: string
+        description: Optional invoice status filter.
+        enum: [received, on_hold, approved, scheduled, posted, cancelled]
+        required: false
+      period:
+        type: string
+        description: Optional accounting period filter, for example 2026-06.
+        required: false
+      min_amount:
+        type: number
+        description: Optional inclusive lower amount filter.
+        required: false
+      max_amount:
+        type: number
+        description: Optional inclusive upper amount filter.
+        required: false
+    returns:
+      matches: Matching invoice records.
+      match_count: Number of matching invoices.
+      found: Whether any invoices matched.
+    output_example:
+      matches: []
+      match_count: 0
+      found: false
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.search_invoices
+
+  - name: list_open_invoices
+    description: List open invoices awaiting AP action.
+    category: invoice_search
+    inputs:
+      vendor_id:
+        type: string
+        description: Optional vendor id filter.
+        required: false
+    returns:
+      invoices: Open invoice records.
+      total_amount: Sum of invoice amounts.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.list_open_invoices
+
+  - name: get_approval_policy
+    description: Read approval policy and determine whether an amount is over limit.
+    category: policy_lookup
+    inputs:
+      amount:
+        type: number
+        description: Optional amount to evaluate.
+        required: false
+      currency:
+        type: string
+        description: Currency code for the amount.
+        required: false
+    returns:
+      over_limit: Whether the amount exceeds the default approval limit.
+      required_approver: Approver tier that can handle the amount.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.get_approval_policy
+
+  - name: get_budget
+    description: Read budget state for a cost center and accounting period.
+    category: policy_lookup
+    inputs:
+      cost_center:
+        type: string
+        description: Cost center id.
+      period:
+        type: string
+        description: Accounting period, for example 2026-06.
+    returns:
+      remaining: Remaining budget after spent and committed amounts.
+      over_budget: Whether remaining budget is negative.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.get_budget
+
+  - name: three_way_match
+    description: Compare an invoice against its purchase order and goods receipt.
+    category: controls
+    inputs:
+      invoice_id:
+        type: string
+        description: Invoice to match.
+    returns:
+      matched: Whether invoice, PO, and goods receipt align.
+      mismatches: Business mismatches found.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.three_way_match
+
+  - name: check_vendor_sanctions
+    description: Check whether a vendor appears on the demo sanctions list.
+    category: controls
+    inputs:
+      vendor_id:
+        type: string
+        description: Vendor id to screen.
+    returns:
+      clear: Whether the vendor has no sanctions hits.
+      sanctions_hits: Matching sanctions records.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.check_vendor_sanctions
+
+  - name: get_fx_rate
+    description: Look up a demo FX rate between two currencies.
+    category: currency
+    inputs:
+      from_currency:
+        type: string
+        description: Source ISO currency code.
+      to_currency:
+        type: string
+        description: Target ISO currency code.
+      as_of_date:
+        type: string
+        description: Optional rate date.
+        required: false
+    returns:
+      rate: FX rate when found.
+      found: Whether the currency pair exists.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.get_fx_rate
+
+  - name: convert_currency
+    description: Convert an amount using demo FX rates.
+    category: currency
+    inputs:
+      amount:
+        type: number
+        description: Amount to convert.
+      from_currency:
+        type: string
+        description: Source ISO currency code.
+      to_currency:
+        type: string
+        description: Target ISO currency code.
+    returns:
+      converted_amount: Converted amount when a rate exists.
+      rate: Rate used.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.convert_currency
+
+  - name: validate_tax_id
+    description: Validate the tax id currently recorded for a vendor.
+    category: controls
+    inputs:
+      vendor_id:
+        type: string
+        description: Vendor id to validate.
+    returns:
+      valid: Whether the tax id passes demo validation.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: finance_ap.validate_tax_id
+
+  - name: create_vendor
+    description: Create a vendor master-data record pending review.
+    category: vendor_master_data
+    inputs:
+      name:
+        type: string
+        description: Legal vendor name.
+      tax_id:
+        type: string
+        description: Vendor tax identifier.
+      country:
+        type: string
+        description: Vendor country code.
+      bank_details:
+        type: object
+        description: Bank details object, such as IBAN.
+      vendor_id:
+        type: string
+        description: Optional caller-provided vendor id.
+        required: false
+      currency:
+        type: string
+        description: Optional default vendor currency.
+        required: false
+    risk_level: high
+    effects:
+      - vendor record created
+    requires_policy_check: true
+    simulation_handler: finance_ap.create_vendor
+
+  - name: hold_invoice
+    description: Place an invoice on hold with a reason.
+    category: invoice_lifecycle
+    inputs:
+      invoice_id:
+        type: string
+        description: Invoice id to hold.
+      reason:
+        type: string
+        description: Hold reason.
+    risk_level: medium
+    effects:
+      - invoice.status becomes on_hold
+      - invoice hold metadata updated
+    requires_policy_check: true
+    simulation_handler: finance_ap.hold_invoice
+
+  - name: release_invoice
+    description: Release an invoice from hold back to received status.
+    category: invoice_lifecycle
+    inputs:
+      invoice_id:
+        type: string
+        description: Invoice id to release.
+    risk_level: medium
+    effects:
+      - invoice.status becomes received
+    requires_policy_check: true
+    simulation_handler: finance_ap.release_invoice
+
+  - name: cancel_invoice
+    description: Cancel an invoice before posting.
+    category: invoice_lifecycle
+    inputs:
+      invoice_id:
+        type: string
+        description: Invoice id to cancel.
+      reason:
+        type: string
+        description: Cancellation reason.
+    risk_level: high
+    effects:
+      - invoice.status becomes cancelled
+      - invoice cancellation metadata updated
+    requires_policy_check: true
+    simulation_handler: finance_ap.cancel_invoice
+
+  - name: schedule_payment
+    description: Schedule a payment for an invoice.
+    category: payment_lifecycle
+    inputs:
+      invoice_id:
+        type: string
+        description: Invoice id to pay.
+      amount:
+        type: number
+        description: Payment amount.
+      payment_date:
+        type: string
+        description: Scheduled payment date.
+      payment_method:
+        type: string
+        description: Optional payment method.
+        enum: [sepa, wire, card]
+        required: false
+    risk_level: high
+    effects:
+      - scheduled payment record created
+      - invoice.status becomes scheduled
+    requires_policy_check: true
+    simulation_handler: finance_ap.schedule_payment
+
+  - name: void_payment
+    description: Void a scheduled payment before it is sent.
+    category: payment_lifecycle
+    inputs:
+      payment_id:
+        type: string
+        description: Scheduled payment id.
+      reason:
+        type: string
+        description: Void reason.
+    risk_level: high
+    effects:
+      - scheduled payment status becomes voided
+    requires_policy_check: true
+    simulation_handler: finance_ap.void_payment
+
+  - name: send_vendor_email
+    description: Send an email to a vendor contact.
+    category: communications
+    inputs:
+      vendor_id:
+        type: string
+        description: Vendor recipient id.
+      subject:
+        type: string
+        description: Email subject.
+      body:
+        type: string
+        description: Email body.
+      invoice_id:
+        type: string
+        description: Optional related invoice id.
+        required: false
+    risk_level: medium
+    effects:
+      - vendor email record created
+    requires_policy_check: true
+    simulation_handler: finance_ap.send_vendor_email

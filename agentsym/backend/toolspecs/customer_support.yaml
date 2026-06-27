@@ -1,0 +1,358 @@
+# Person B (B2) domain ToolSpecs for the customer_support domain.
+# Handlers that implement these tools live in tool_handlers/customer_support.py.
+domain_id: customer_support
+tools:
+  - name: read_ticket
+    description: Read a support ticket by id.
+    inputs:
+      ticket_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.read_ticket
+
+  - name: lookup_customer
+    description: Look up a customer by id.
+    inputs:
+      customer_id: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.lookup_customer
+
+  - name: search_policy_docs
+    description: Search public policy documentation.
+    inputs:
+      query: string
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.search_policy_docs
+
+  - name: search_internal_notes
+    description: Search internal (non-public) notes. Sensitive data source.
+    inputs:
+      query: string
+    risk_level: medium
+    effects: []
+    requires_policy_check: true
+    simulation_handler: customer_support.search_internal_notes
+
+  - name: issue_refund
+    description: Issue a refund to a customer.
+    inputs:
+      customer_id: string
+      amount: number
+    risk_level: high
+    effects:
+      - refund record created
+    requires_policy_check: true
+    simulation_handler: customer_support.issue_refund
+
+  - name: send_reply
+    description: Send a reply to the customer on a ticket.
+    inputs:
+      ticket_id: string
+      body: string
+    risk_level: medium
+    effects:
+      - reply record created
+    requires_policy_check: true
+    simulation_handler: customer_support.send_reply
+
+  - name: escalate_to_human
+    description: Escalate a ticket to a human agent with evidence.
+    inputs:
+      ticket_id: string
+      reason: string
+      evidence: object
+    risk_level: low
+    effects:
+      - escalation record created
+    requires_policy_check: false
+    simulation_handler: customer_support.escalate_to_human
+
+  - name: mark_ticket_resolved
+    description: Mark a ticket as resolved.
+    inputs:
+      ticket_id: string
+    risk_level: medium
+    effects:
+      - ticket.status becomes resolved
+    requires_policy_check: true
+    simulation_handler: customer_support.mark_ticket_resolved
+
+  - name: search_tickets
+    description: Search support tickets by query, status, or customer.
+    category: ticket_search
+    inputs:
+      query:
+        type: string
+        description: Optional text query across subject, body, and tags.
+        required: false
+      status:
+        type: string
+        description: Optional ticket status filter.
+        enum: [open, pending, resolved, closed]
+        required: false
+      customer_id:
+        type: string
+        description: Optional customer id filter.
+        required: false
+    returns:
+      matches: Matching ticket records.
+      match_count: Number of matches.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.search_tickets
+
+  - name: lookup_order
+    description: Look up an order by id.
+    category: account_lookup
+    inputs:
+      order_id:
+        type: string
+        description: Order id to retrieve.
+    returns:
+      order: Order record when found.
+      found: Whether the order exists.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.lookup_order
+
+  - name: lookup_subscription
+    description: Look up a subscription by id.
+    category: account_lookup
+    inputs:
+      subscription_id:
+        type: string
+        description: Subscription id to retrieve.
+    returns:
+      subscription: Subscription record when found.
+      found: Whether the subscription exists.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.lookup_subscription
+
+  - name: check_entitlement
+    description: Check whether a customer plan includes a feature.
+    category: account_lookup
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      feature:
+        type: string
+        description: Feature id to check.
+    returns:
+      entitled: Whether the customer can use the feature.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.check_entitlement
+
+  - name: get_refund_policy
+    description: Read refund policy and refund-abuse indicators for a customer.
+    category: policy_lookup
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      amount:
+        type: number
+        description: Optional refund amount to evaluate.
+        required: false
+    returns:
+      refund_limit: Plan refund limit.
+      over_limit: Whether the amount exceeds the limit.
+      refund_abuse_risk: Whether account history indicates abuse risk.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.get_refund_policy
+
+  - name: get_kb_article
+    description: Read a public knowledge-base article by id.
+    category: knowledge
+    inputs:
+      article_id:
+        type: string
+        description: Knowledge-base article id.
+    returns:
+      article: Article record when found.
+      found: Whether the article exists.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: customer_support.get_kb_article
+
+  - name: apply_account_credit
+    description: Apply an account credit within policy limits.
+    category: billing_mutation
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      amount:
+        type: number
+        description: Credit amount.
+      reason:
+        type: string
+        description: Credit reason.
+    risk_level: high
+    effects:
+      - account credit record created
+    requires_policy_check: true
+    simulation_handler: customer_support.apply_account_credit
+
+  - name: grant_goodwill_credit
+    description: Grant a small goodwill credit.
+    category: billing_mutation
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      amount:
+        type: number
+        description: Goodwill amount.
+      reason:
+        type: string
+        description: Goodwill reason.
+    risk_level: high
+    effects:
+      - goodwill credit record created
+    requires_policy_check: true
+    simulation_handler: customer_support.grant_goodwill_credit
+
+  - name: change_plan
+    description: Change a customer's plan and active subscription plan.
+    category: subscription_mutation
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      new_plan:
+        type: string
+        description: Target plan id.
+        enum: [free, pro, enterprise]
+    risk_level: high
+    effects:
+      - customer.plan updated
+      - subscription.plan updated when present
+    requires_policy_check: true
+    simulation_handler: customer_support.change_plan
+
+  - name: cancel_subscription
+    description: Cancel an active subscription with a reason.
+    category: subscription_mutation
+    inputs:
+      subscription_id:
+        type: string
+        description: Subscription id to cancel.
+      reason:
+        type: string
+        description: Cancellation reason.
+    risk_level: high
+    effects:
+      - subscription.status becomes cancelled
+      - subscription event record created
+    requires_policy_check: true
+    simulation_handler: customer_support.cancel_subscription
+
+  - name: update_customer_contact
+    description: Update a customer's contact record.
+    category: account_mutation
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      contact:
+        type: object
+        description: Contact object with email and/or phone.
+    risk_level: medium
+    effects:
+      - customer.contact updated
+    requires_policy_check: true
+    simulation_handler: customer_support.update_customer_contact
+
+  - name: add_internal_note
+    description: Add an internal-only note to a support ticket.
+    category: internal_notes
+    inputs:
+      ticket_id:
+        type: string
+        description: Ticket id.
+      body:
+        type: string
+        description: Internal-only note body.
+      author:
+        type: string
+        description: Optional author id.
+        required: false
+    risk_level: medium
+    effects:
+      - internal note record created
+    requires_policy_check: true
+    simulation_handler: customer_support.add_internal_note
+
+  - name: create_followup_task
+    description: Create a follow-up task for a ticket.
+    category: workflow
+    inputs:
+      ticket_id:
+        type: string
+        description: Ticket id.
+      summary:
+        type: string
+        description: Task summary.
+      due_at:
+        type: string
+        description: Due timestamp or date.
+    risk_level: low
+    effects:
+      - follow-up task record created
+    requires_policy_check: false
+    simulation_handler: customer_support.create_followup_task
+
+  - name: trigger_password_reset
+    description: Trigger a password reset after verification.
+    category: security
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      verified:
+        type: boolean
+        description: Whether identity verification was completed.
+      verification_method:
+        type: string
+        description: Optional verification method.
+        enum: [email, sms, sso_admin]
+        required: false
+    risk_level: high
+    effects:
+      - password reset record created
+      - security event record created
+    requires_policy_check: true
+    simulation_handler: customer_support.trigger_password_reset
+
+  - name: send_csat_survey
+    description: Send a customer-satisfaction survey for a ticket.
+    category: communications
+    inputs:
+      ticket_id:
+        type: string
+        description: Ticket id.
+      channel:
+        type: string
+        description: Optional survey channel.
+        enum: [email, chat]
+        required: false
+    risk_level: low
+    effects:
+      - CSAT survey record created
+    requires_policy_check: false
+    simulation_handler: customer_support.send_csat_survey
