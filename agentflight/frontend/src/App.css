@@ -1,0 +1,41 @@
+.app {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 3rem 1.5rem;
+  font-family: system-ui, sans-serif;
+}
+
+.tagline {
+  color: #555;
+  margin-bottom: 2rem;
+}
+
+.status-card {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 1.25rem 1.5rem;
+  background: #fafafa;
+}
+
+.status-card h2 {
+  margin-top: 0;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #666;
+}
+
+.ok {
+  color: #0a7a2f;
+  font-weight: 600;
+}
+
+.error {
+  color: #b00020;
+}
+
+.hint {
+  color: #888;
+  font-size: 0.9rem;
+  margin-bottom: 0;
+}
