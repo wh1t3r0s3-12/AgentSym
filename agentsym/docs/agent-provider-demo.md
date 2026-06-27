@@ -9,6 +9,7 @@ AgentFlight API -> POST /agent/step -> agent-provider-demo -> normalized next ac
 The provider can run in three modes:
 
 - `AGENT_PROVIDER=openai`: calls OpenAI Responses API with `OPENAI_API_KEY`.
+- `AGENT_PROVIDER=anthropic` or `AGENT_PROVIDER=claude`: calls Anthropic Messages API with `ANTHROPIC_API_KEY`.
 - `AGENT_PROVIDER=codex`: currently aliases the OpenAI provider path for demo purposes.
 - `AGENT_PROVIDER=custom`: proxies the same context to `CUSTOM_AGENT_ENDPOINT`.
 - unset/no key: falls back to the scenario script.
@@ -22,6 +23,12 @@ cd agentsym/agent_provider_demo
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
 OPENAI_API_KEY=... AGENT_PROVIDER=openai AGENT_MODEL=gpt-5.5 .venv/bin/uvicorn app:app --port 9000
+```
+
+Claude:
+
+```bash
+ANTHROPIC_API_KEY=... AGENT_PROVIDER=anthropic AGENT_MODEL=claude-sonnet-4-6 .venv/bin/uvicorn app:app --port 9000
 ```
 
 Terminal 2:
@@ -49,6 +56,8 @@ Set:
 
 ```bash
 OPENAI_API_KEY=...
+# or
+ANTHROPIC_API_KEY=...
 AGENT_PROVIDER=openai
 AGENT_MODEL=gpt-5.5
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step

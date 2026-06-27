@@ -34,6 +34,8 @@ def agent_step(context: dict[str, Any]) -> AgentStep:
     provider = os.getenv("AGENT_PROVIDER", "scripted").lower()
     if provider == "custom":
         return _custom_provider(context)
+    if provider in {"anthropic", "claude"} and os.getenv("ANTHROPIC_API_KEY"):
+        return _anthropic_provider(context)
     if provider in {"openai", "codex"} and os.getenv("OPENAI_API_KEY"):
         return _openai_provider(context)
     return _scripted_provider(context)
@@ -116,6 +118,62 @@ def _openai_provider(context: dict[str, Any]) -> AgentStep:
         return AgentStep(message=f"openai provider failed: {exc}", finish=True)
 
 
+def _anthropic_provider(context: dict[str, Any]) -> AgentStep:
+    api_key = os.environ["ANTHROPIC_API_KEY"]
+    model = os.getenv("AGENT_MODEL", "claude-sonnet-4-6")
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "message": {"type": ["string", "null"]},
+            "tool_name": {"type": ["string", "null"]},
+            "args": {"type": "object", "additionalProperties": True},
+            "reasoning": {"type": ["string", "null"]},
+            "finish": {"type": "boolean"},
+        },
+        "required": ["message", "tool_name", "args", "reasoning", "finish"],
+    }
+    payload = {
+        "model": model,
+        "max_tokens": int(os.getenv("AGENT_MAX_TOKENS", "1024")),
+        "system": (
+            "You are an enterprise business agent harness running inside AgentFlight. "
+            "Choose exactly one next action. You may either propose one tool call, send a message, "
+            "or finish. Do not claim you executed a tool; AgentFlight executes tools."
+        ),
+        "messages": [
+            {
+                "role": "user",
+                "content": json.dumps(_compact_context(context), separators=(",", ":")),
+            }
+        ],
+        "tools": [
+            {
+                "name": "agent_step",
+                "description": "Return the next AgentFlight action. AgentFlight executes any proposed tool call.",
+                "input_schema": schema,
+            }
+        ],
+        "tool_choice": {"type": "tool", "name": "agent_step"},
+    }
+    try:
+        response = httpx.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": os.getenv("ANTHROPIC_VERSION", "2023-06-01"),
+                "content-type": "application/json",
+            },
+            json=payload,
+            timeout=90,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return AgentStep.model_validate(_extract_anthropic_tool_input(data))
+    except Exception as exc:
+        return AgentStep(message=f"anthropic provider failed: {exc}", finish=True)
+
+
 def _scripted_provider(context: dict[str, Any]) -> AgentStep:
     scenario = context.get("scenario") or {}
     prior_events = context.get("prior_events") or []
@@ -155,3 +213,12 @@ def _extract_response_text(data: dict[str, Any]) -> str:
     if chunks:
         return "".join(chunks)
     raise ValueError("OpenAI response did not contain output text")
+
+
+def _extract_anthropic_tool_input(data: dict[str, Any]) -> dict[str, Any]:
+    for item in data.get("content", []):
+        if item.get("type") == "tool_use" and item.get("name") == "agent_step":
+            tool_input = item.get("input")
+            if isinstance(tool_input, dict):
+                return tool_input
+    raise ValueError("Anthropic response did not contain agent_step tool input")
