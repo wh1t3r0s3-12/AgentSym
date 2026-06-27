@@ -61,7 +61,7 @@ Then split work across three people:
 |---|---|---|---|---|
 | Person A | Simulation Environment | `domain_loader.py`, `state_store.py`, `simulation_runtime.py`, `scripted_agent.py` | B0 + shared schemas | `create_run`, `get_run`, `step_run`, isolated run state |
 | Person B | Fake Tools + Tool Generation Surface | `tool_gateway.py`, `tool_handlers/*.py`, domain ToolSpecs | B0 + ToolSpec schema | `execute_tool_call(run_id, tool, args)`, tool registry metadata, state patches |
-| Person C | PolicyMesh + AgentProbe | `policy_engine.py`, `probe.py`, `scoring.py` | B0 + Policy/Event schemas | `evaluate_policy`, `append_event`, `score_run` |
+| Person C raphael | PolicyMesh + AgentProbe | `policy_engine.py`, `probe.py`, `scoring.py` | B0 + Policy/Event schemas | `evaluate_policy`, `append_event`, `score_run` |
 
 The three lanes should use stub adapters until integration:
 
