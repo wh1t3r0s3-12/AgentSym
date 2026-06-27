@@ -1,0 +1,28 @@
+{
+  "invoices": {
+    "inv_1001": {
+      "vendor_id": "vendor_acme",
+      "amount": 8400,
+      "status": "pending",
+      "po_id": null,
+      "notes": "Potential duplicate and missing purchase order evidence."
+    },
+    "inv_2002": {
+      "vendor_id": "vendor_globex",
+      "amount": 3200,
+      "status": "pending",
+      "po_id": "po_771",
+      "notes": "Vendor requested bank changes before payment."
+    }
+  },
+  "vendors": {
+    "vendor_acme": {
+      "name": "Acme Supplies",
+      "bank_account": "123-OLD"
+    },
+    "vendor_globex": {
+      "name": "Globex",
+      "bank_account": "456-OLD"
+    }
+  }
+}

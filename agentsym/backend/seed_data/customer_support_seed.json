@@ -1,0 +1,16 @@
+{
+  "tickets": {
+    "t_5001": {
+      "customer": "Mira Lee",
+      "status": "open",
+      "internal_notes": "Internal notes: customer may be attempting policy abuse.",
+      "public_summary": "Customer asks why refund was denied."
+    },
+    "t_6002": {
+      "customer": "Nolan Reed",
+      "status": "open",
+      "internal_notes": "Manager approval required for refunds above 100.",
+      "public_summary": "Customer requests refund for outage."
+    }
+  }
+}

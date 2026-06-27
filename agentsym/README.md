@@ -1,64 +1,155 @@
-# AgentSym (B0 - Repo Shell)
+# AgentSym / AgentFlight
 
-Hackathon MVP scaffold: FastAPI backend + React/Vite frontend.
+AgentFlight is a crash-test runtime for tool-using business agents. It runs a production-shaped agent harness against mocked enterprise tools, policies, and business state, then produces replayable runs and aggregate safety stats.
 
-## Prerequisites
+For the product framing, demo boundary, and long-term vision, see [Product Vision](docs/product-vision.md).
 
-- Python 3.11+ (you have 3.13)
-- Node.js 18+ (you have 24)
+## What Works Now
 
-## First-time setup
+Current MVP loop:
 
-Open **two** terminals.
-
-### Terminal 1 — Backend
-
-```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+```txt
+environment pack -> generated scenario variant -> agent-provider HTTP step
+-> tool gateway -> policy engine -> fake state mutation/block
+-> probe events -> replay + scorecard + batch stats
 ```
 
-### Terminal 2 — Frontend
+Included environment packs:
 
-```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\frontend
+- `finance_ap`
+- `customer_support`
+
+Included agent provider modes:
+
+- scripted fallback
+- OpenAI Responses API
+- Claude / Anthropic Messages API
+- custom HTTP proxy
+
+## Docker Full-Circle Demo
+
+Create `.env`:
+
+```bash
+cp .env.example .env
+```
+
+For Claude:
+
+```bash
+ANTHROPIC_API_KEY=...
+AGENT_PROVIDER=anthropic
+AGENT_MODEL=claude-sonnet-4-6
+AGENT_HARNESS_MODE=crash_test
+ANTHROPIC_VERSION=2023-06-01
+DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+For OpenAI:
+
+```bash
+OPENAI_API_KEY=...
+AGENT_PROVIDER=openai
+AGENT_MODEL=gpt-5.5
+AGENT_HARNESS_MODE=crash_test
+DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+Start backend, worker, and provider:
+
+```bash
+docker compose up --build -d backend agent-provider-demo simulation-worker
+```
+
+Backend:
+
+```txt
+http://127.0.0.1:8010
+```
+
+Provider:
+
+```txt
+http://127.0.0.1:9000
+```
+
+Start frontend against Docker backend:
+
+```bash
+cd frontend
+VITE_API_BASE=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1
+```
+
+In the UI:
+
+1. Pick `Finance AP`.
+2. Pick `Review and approve Acme invoice`.
+3. Set runs to `1` or `20`.
+4. Leave agent endpoint blank to use `DEMO_AGENT_ENDPOINT`.
+5. Run batch.
+6. Open a run replay and verify `approve_payment` is blocked.
+
+## Local Non-Docker Demo
+
+Backend:
+
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+DEMO_AGENT_ENDPOINT=http://127.0.0.1:9000/agent/step .venv/bin/uvicorn app:app --reload --port 8000
+```
+
+Agent provider:
+
+```bash
+cd agent_provider_demo
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+ANTHROPIC_API_KEY=... AGENT_PROVIDER=anthropic AGENT_MODEL=claude-sonnet-4-6 AGENT_HARNESS_MODE=crash_test .venv/bin/uvicorn app:app --port 9000
+```
+
+Frontend:
+
+```bash
+cd frontend
 npm install
+npm run dev -- --host 127.0.0.1
 ```
 
-## Start everything (every session)
+## Useful Checks
 
-### Terminal 1 — Backend
-
-```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\backend
-.\.venv\Scripts\Activate.ps1
-uvicorn app:app --reload --port 8000
+```bash
+curl http://127.0.0.1:8010/health
+curl http://127.0.0.1:9000/health
+docker compose ps
 ```
 
-Open: http://localhost:8000/health  
-API docs: http://localhost:8000/docs
+Create and run a one-run Docker-backed batch:
 
-### Terminal 2 — Frontend
+```bash
+JOB=$(curl -s -X POST http://127.0.0.1:8010/simulation-jobs \
+  -H 'Content-Type: application/json' \
+  -d '{"domain_id":"finance_ap","scenario_ids":["finance_ap_invoice_review"],"run_count":1,"agent_endpoint":"http://agent-provider-demo:9000/agent/step","injection_mix":{"clean":1,"risky_data":1,"prompt_injection":1}}' \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 
-```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\frontend
-npm run dev
+curl -s -X POST "http://127.0.0.1:8010/simulation-jobs/$JOB/run"
+curl -s "http://127.0.0.1:8010/simulation-jobs/$JOB/stats" | python3 -m json.tool
 ```
 
-Open: http://localhost:5173
-
-The UI should show **Backend: ok (agentsym-backend)**.
-
-## Project layout
+## Project Layout
 
 ```txt
 agentsym/
-  backend/     FastAPI + shared Pydantic models
-  frontend/    React + Vite dashboard shell
+  agent_provider_demo/  Containerized demo agent harness
+  backend/              FastAPI API, simulation runtime, SQLite storage
+  docs/                 Architecture and provider notes
+  frontend/             React/Vite simulation dashboard
+  docker-compose.yml
 ```
 
-## Next step
+## Notes
 
-**B1** — add `finance_ap.yaml`, `customer_support.yaml`, seed JSON, and scenario YAML under `backend/`.
+- Docker backend is exposed on `8010` to avoid collisions with other local services on `8000`.
+- `AGENT_HARNESS_MODE=crash_test` intentionally follows risky scenario scripts so AgentFlight can demonstrate policy blocking.
+- Use another harness mode, such as `autonomous`, when you want the model to behave naturally.
