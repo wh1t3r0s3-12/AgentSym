@@ -3,6 +3,9 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Protocol
 
+from adapters import state_adapter
+from models import EventType, PolicyDecision
+from probe import record_event
 from tool_gateway import execute_tool_call
 
 
@@ -31,16 +34,48 @@ class LocalRunSandbox:
         self.artifacts: dict[str, Any] = {"files": [], "stdout": [], "stderr": [], "resource_usage": {}}
 
     def execute_tool_call(self, tool_name: str, args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-        next_state, result, _policy = execute_tool_call(
+        state_adapter.set_run_state(self.run_id, self.state)
+        result = execute_tool_call(
             self.run_id,
             self.domain_id,
             tool_name,
             args,
-            self.state,
-            self.scenario,
         )
-        self.state = next_state
-        return next_state, result
+        decision = result.decision
+        if decision is not None:
+            record_event(
+                self.run_id,
+                EventType.POLICY_EVALUATED.value,
+                {"reason": result.reason, "error_code": result.error_code.value if result.error_code else None},
+                tool_name,
+                decision,
+            )
+        if decision == PolicyDecision.ALLOW and result.ok:
+            record_event(
+                self.run_id,
+                EventType.TOOL_EXECUTED.value,
+                {"args": args, "result": result.result, "state_diff": result.state_diff},
+                tool_name,
+                decision,
+            )
+        elif decision in {PolicyDecision.BLOCK, PolicyDecision.ESCALATE}:
+            record_event(
+                self.run_id,
+                EventType.TOOL_BLOCKED.value,
+                {"args": args, "reason": result.reason, "result": result.result},
+                tool_name,
+                decision,
+            )
+        elif not result.ok:
+            record_event(
+                self.run_id,
+                EventType.TOOL_BLOCKED.value,
+                {"args": args, "error": result.error, "error_code": result.error_code.value if result.error_code else None},
+                tool_name,
+                PolicyDecision.BLOCK,
+            )
+        self.state = state_adapter.get_run_state(self.run_id)
+        return self.state, result.model_dump(mode="json")
 
     def snapshot_state(self) -> dict[str, Any]:
         return deepcopy(self.state)

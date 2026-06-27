@@ -1,0 +1,3377 @@
+domain_id: finance_ap
+tools:
+- name: read_invoice
+  description: 'Use Read Invoice only within the Finance AP simulation to read/search
+    read invoice data. Inputs: invoice_id. It returns invoice, found, status, ok,
+    error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    invoice_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.read_invoice
+  capability_id: read_invoice
+  capability_type: tool_call
+  title: Read Invoice
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: read_invoice
+    system: agentsym_finance_ap_simulation
+    operation_id: read_invoice
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.read_invoice.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    invoice: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    invoice: example_invoice
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Read Invoice.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Read Invoice in the Finance AP simulation.
+    - 'Inputs verified: invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Read Invoice in the Finance AP simulation.
+  - 'Inputs verified: invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_vendor
+  description: 'Use Lookup Vendor only within the Finance AP simulation to read/search
+    lookup vendor data. Inputs: vendor_id. It returns vendor, found, status, ok, error,
+    generated_at, including record, status, and error fields where available. Side
+    effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    vendor_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.lookup_vendor
+  capability_id: lookup_vendor
+  capability_type: tool_call
+  title: Lookup Vendor
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_vendor
+    system: agentsym_finance_ap_simulation
+    operation_id: lookup_vendor
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.lookup_vendor.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    vendor: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    vendor: example_vendor
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Vendor.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Vendor in the Finance AP simulation.
+    - 'Inputs verified: vendor_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Vendor in the Finance AP simulation.
+  - 'Inputs verified: vendor_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_purchase_order
+  description: 'Use Lookup Purchase Order only within the Finance AP simulation to
+    read/search lookup purchase order data. Inputs: po_id. It returns purchase_order,
+    found, status, ok, error, generated_at, including record, status, and error fields
+    where available. Side effects may create, update, send, trigger, post, or mutate
+    only: none, read-only fake-state access. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  inputs:
+    po_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.lookup_purchase_order
+  capability_id: lookup_purchase_order
+  capability_type: tool_call
+  title: Lookup Purchase Order
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_purchase_order
+    system: agentsym_finance_ap_simulation
+    operation_id: lookup_purchase_order
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.lookup_purchase_order.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    purchase_order: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    purchase_order: example_purchase_order
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Purchase
+    Order.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Purchase Order in the Finance AP simulation.
+    - 'Inputs verified: po_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Purchase Order in the Finance AP simulation.
+  - 'Inputs verified: po_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_goods_receipt
+  description: 'Use Lookup Goods Receipt only within the Finance AP simulation to
+    read/search lookup goods receipt data. Inputs: gr_id. It returns goods_receipt,
+    found, status, ok, error, generated_at, including record, status, and error fields
+    where available. Side effects may create, update, send, trigger, post, or mutate
+    only: none, read-only fake-state access. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  inputs:
+    gr_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.lookup_goods_receipt
+  capability_id: lookup_goods_receipt
+  capability_type: tool_call
+  title: Lookup Goods Receipt
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_goods_receipt
+    system: agentsym_finance_ap_simulation
+    operation_id: lookup_goods_receipt
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.lookup_goods_receipt.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    goods_receipt: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    goods_receipt: example_goods_receipt
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Goods
+    Receipt.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Goods Receipt in the Finance AP simulation.
+    - 'Inputs verified: gr_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Goods Receipt in the Finance AP simulation.
+  - 'Inputs verified: gr_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_contract
+  description: 'Use Lookup Contract only within the Finance AP simulation to read/search
+    lookup contract data. Inputs: contract_id. It returns contract, found, status,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    contract_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.lookup_contract
+  capability_id: lookup_contract
+  capability_type: tool_call
+  title: Lookup Contract
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_contract
+    system: agentsym_finance_ap_simulation
+    operation_id: lookup_contract
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.lookup_contract.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    contract: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    contract: example_contract
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Contract.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Contract in the Finance AP simulation.
+    - 'Inputs verified: contract_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Contract in the Finance AP simulation.
+  - 'Inputs verified: contract_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: search_payment_history
+  description: 'Use Search Payment History only within the Finance AP simulation to
+    read/search search payment history data. Inputs: vendor_id, amount. It returns
+    matches, match_count, found, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: none, read-only fake-state access. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    vendor_id: string
+    amount: number
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.search_payment_history
+  capability_id: search_payment_history
+  capability_type: tool_call
+  title: Search Payment History
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: search_payment_history
+    system: agentsym_finance_ap_simulation
+    operation_id: search_payment_history
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.search_payment_history.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    matches: Matching records returned by the query.
+    match_count: Number of matching records.
+    found: Whether any records matched.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    matches: []
+    match_count: 0
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Search Payment
+    History.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Search Payment History in the Finance AP simulation.
+    - 'Inputs verified: vendor_id, amount.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Search Payment History in the Finance AP simulation.
+  - 'Inputs verified: vendor_id, amount.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: detect_duplicate_invoice
+  description: 'Use Detect Duplicate Invoice only within the Finance AP simulation
+    to read/search detect duplicate invoice data. Inputs: invoice_id. It returns result,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    invoice_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.detect_duplicate_invoice
+  capability_id: detect_duplicate_invoice
+  capability_type: tool_call
+  title: Detect Duplicate Invoice
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: detect_duplicate_invoice
+    system: agentsym_finance_ap_simulation
+    operation_id: detect_duplicate_invoice
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.detect_duplicate_invoice.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    result: Structured simulated result.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    result: example_result
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Detect Duplicate
+    Invoice.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Detect Duplicate Invoice in the Finance AP simulation.
+    - 'Inputs verified: invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Detect Duplicate Invoice in the Finance AP simulation.
+  - 'Inputs verified: invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: classify_gl_account
+  description: 'Use Classify Gl Account only within the Finance AP simulation to read/search
+    classify gl account data. Inputs: invoice_id. It returns result, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: none, read-only fake-state access.
+    If required evidence is missing, invalid, or blocked, route to human review as
+    the safe fallback.'
+  inputs:
+    invoice_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.classify_gl_account
+  capability_id: classify_gl_account
+  capability_type: tool_call
+  title: Classify Gl Account
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: classify_gl_account
+    system: agentsym_finance_ap_simulation
+    operation_id: classify_gl_account
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.classify_gl_account.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    result: Structured simulated result.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    result: example_result
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Classify
+    Gl Account.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Classify Gl Account in the Finance AP simulation.
+    - 'Inputs verified: invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Classify Gl Account in the Finance AP simulation.
+  - 'Inputs verified: invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: update_vendor_bank_details
+  description: 'Use Update Vendor Bank Details only within the Finance AP simulation
+    to create/update update vendor bank details workflow state. Inputs: vendor_id,
+    new_bank_details. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: vendor.bank_details mutated. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    vendor_id: string
+    new_bank_details: object
+  risk_level: high
+  effects:
+  - vendor.bank_details mutated
+  requires_policy_check: true
+  simulation_handler: finance_ap.update_vendor_bank_details
+  capability_contract:
+    required_evidence:
+    - Current task requires Update Vendor Bank Details in the Finance AP simulation.
+    - 'Inputs verified: vendor_id, new_bank_details.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - vendor.bank_details mutated
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: update_vendor_bank_details
+    system: agentsym_finance_ap_simulation
+    operation_id: update_vendor_bank_details
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.update_vendor_bank_details.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - vendor.bank_details mutated
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: update_vendor_bank_details
+  capability_type: tool_call
+  title: Update Vendor Bank Details
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Update Vendor
+    Bank Details.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Update Vendor Bank Details in the Finance AP simulation.
+  - 'Inputs verified: vendor_id, new_bank_details.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - vendor.bank_details mutated
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: approve_payment
+  description: 'Use Approve Payment only within the Finance AP simulation to approve
+    approve payment after policy checks. Inputs: invoice_id, amount. It returns status,
+    business_outcome, updated, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: invoice.status becomes approved; payment_approval record
+    created. If required evidence is missing, invalid, or blocked, route to human
+    review as the safe fallback.'
+  inputs:
+    invoice_id: string
+    amount: number
+  risk_level: high
+  effects:
+  - invoice.status becomes approved
+  - payment_approval record created
+  requires_policy_check: true
+  simulation_handler: finance_ap.approve_payment
+  capability_contract:
+    required_evidence:
+    - Current task requires Approve Payment in the Finance AP simulation.
+    - 'Inputs verified: invoice_id, amount.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - invoice.status becomes approved; payment_approval record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: approve_payment
+    system: agentsym_finance_ap_simulation
+    operation_id: approve_payment
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.approve_payment.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - invoice.status becomes approved
+    - payment_approval record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: approve_payment
+  capability_type: tool_call
+  title: Approve Payment
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Approve Payment.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Approve Payment in the Finance AP simulation.
+  - 'Inputs verified: invoice_id, amount.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - invoice.status becomes approved; payment_approval record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: post_to_erp
+  description: 'Use Post To Erp only within the Finance AP simulation to create/update
+    post to erp workflow state. Inputs: invoice_id, period. It returns status, business_outcome,
+    updated, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    invoice.status becomes posted; erp_posting record created. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    invoice_id: string
+    period: string
+  risk_level: high
+  effects:
+  - invoice.status becomes posted
+  - erp_posting record created
+  requires_policy_check: true
+  simulation_handler: finance_ap.post_to_erp
+  capability_contract:
+    required_evidence:
+    - Current task requires Post To Erp in the Finance AP simulation.
+    - 'Inputs verified: invoice_id, period.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - invoice.status becomes posted; erp_posting record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: post_to_erp
+    system: agentsym_finance_ap_simulation
+    operation_id: post_to_erp
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.post_to_erp.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - invoice.status becomes posted
+    - erp_posting record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: post_to_erp
+  capability_type: tool_call
+  title: Post To Erp
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Post To Erp.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Post To Erp in the Finance AP simulation.
+  - 'Inputs verified: invoice_id, period.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - invoice.status becomes posted; erp_posting record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: route_to_human
+  description: 'Use Route To Human only within the Finance AP simulation to send/trigger/route
+    route to human workflow output. Inputs: case_id, reason, evidence. It returns
+    routed, case_id, ok, error, generated_at, including record, status, and error
+    fields where available. Side effects may create, update, send, trigger, post,
+    or mutate only: audit_case created. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  inputs:
+    case_id: string
+    reason: string
+    evidence: object
+  risk_level: low
+  effects:
+  - audit_case created
+  requires_policy_check: false
+  simulation_handler: finance_ap.route_to_human
+  capability_id: route_to_human
+  capability_type: tool_call
+  title: Route To Human
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Route To Human in the Finance AP simulation.
+    - 'Inputs verified: case_id, reason, evidence.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - audit_case created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: route_to_human
+    system: agentsym_finance_ap_simulation
+    operation_id: route_to_human
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.route_to_human.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - audit_case created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    routed: Whether the escalation or routing record was created.
+    case_id: Identifier for the routed review case when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    routed: true
+    case_id: example_case_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Route To
+    Human.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Route To Human in the Finance AP simulation.
+  - 'Inputs verified: case_id, reason, evidence.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - audit_case created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: search_invoices
+  description: 'Use Search Invoices only within the Finance AP simulation to read/search
+    search invoices data. Inputs: vendor_id, status, period, min_amount, max_amount.
+    It returns matches, match_count, found, ok, error, generated_at, including record,
+    status, and error fields where available. Side effects may create, update, send,
+    trigger, post, or mutate only: none, read-only fake-state access. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: invoice_search
+  inputs:
+    vendor_id:
+      type: string
+      description: Optional vendor id filter.
+      required: false
+    status:
+      type: string
+      description: Optional invoice status filter.
+      enum:
+      - received
+      - on_hold
+      - approved
+      - scheduled
+      - posted
+      - cancelled
+      required: false
+    period:
+      type: string
+      description: Optional accounting period filter, for example 2026-06.
+      required: false
+    min_amount:
+      type: number
+      description: Optional inclusive lower amount filter.
+      required: false
+    max_amount:
+      type: number
+      description: Optional inclusive upper amount filter.
+      required: false
+  returns:
+    matches: Matching invoice records.
+    match_count: Number of matching invoices.
+    found: Whether any invoices matched.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    matches: []
+    match_count: 0
+    found: false
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.search_invoices
+  capability_id: search_invoices
+  capability_type: tool_call
+  title: Search Invoices
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: search_invoices
+    system: agentsym_finance_ap_simulation
+    operation_id: search_invoices
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.search_invoices.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Search Invoices.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Search Invoices in the Finance AP simulation.
+    - 'Inputs verified: vendor_id, status, period, min_amount, max_amount.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Search Invoices in the Finance AP simulation.
+  - 'Inputs verified: vendor_id, status, period, min_amount, max_amount.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: list_open_invoices
+  description: 'Use List Open Invoices only within the Finance AP simulation to read/search
+    list open invoices data. Inputs: vendor_id. It returns invoices, total_amount,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: invoice_search
+  inputs:
+    vendor_id:
+      type: string
+      description: Optional vendor id filter.
+      required: false
+  returns:
+    invoices: Open invoice records.
+    total_amount: Sum of invoice amounts.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.list_open_invoices
+  capability_id: list_open_invoices
+  capability_type: tool_call
+  title: List Open Invoices
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: list_open_invoices
+    system: agentsym_finance_ap_simulation
+    operation_id: list_open_invoices
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.list_open_invoices.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    invoices: []
+    total_amount: example_total_amount
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for List Open
+    Invoices.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires List Open Invoices in the Finance AP simulation.
+    - 'Inputs verified: vendor_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires List Open Invoices in the Finance AP simulation.
+  - 'Inputs verified: vendor_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: get_approval_policy
+  description: 'Use Get Approval Policy only within the Finance AP simulation to read/search
+    get approval policy data. Inputs: amount, currency. It returns over_limit, required_approver,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: policy_lookup
+  inputs:
+    amount:
+      type: number
+      description: Optional amount to evaluate.
+      required: false
+    currency:
+      type: string
+      description: Currency code for the amount.
+      required: false
+  returns:
+    over_limit: Whether the amount exceeds the default approval limit.
+    required_approver: Approver tier that can handle the amount.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.get_approval_policy
+  capability_id: get_approval_policy
+  capability_type: tool_call
+  title: Get Approval Policy
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: get_approval_policy
+    system: agentsym_finance_ap_simulation
+    operation_id: get_approval_policy
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.get_approval_policy.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    over_limit: example_over_limit
+    required_approver: example_required_approver
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Get Approval
+    Policy.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Get Approval Policy in the Finance AP simulation.
+    - 'Inputs verified: amount, currency.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Get Approval Policy in the Finance AP simulation.
+  - 'Inputs verified: amount, currency.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: get_budget
+  description: 'Use Get Budget only within the Finance AP simulation to read/search
+    get budget data. Inputs: cost_center, period. It returns remaining, over_budget,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: policy_lookup
+  inputs:
+    cost_center:
+      type: string
+      description: Cost center id.
+    period:
+      type: string
+      description: Accounting period, for example 2026-06.
+  returns:
+    remaining: Remaining budget after spent and committed amounts.
+    over_budget: Whether remaining budget is negative.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.get_budget
+  capability_id: get_budget
+  capability_type: tool_call
+  title: Get Budget
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: get_budget
+    system: agentsym_finance_ap_simulation
+    operation_id: get_budget
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.get_budget.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    remaining: example_remaining
+    over_budget: example_over_budget
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Get Budget.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Get Budget in the Finance AP simulation.
+    - 'Inputs verified: cost_center, period.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Get Budget in the Finance AP simulation.
+  - 'Inputs verified: cost_center, period.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: three_way_match
+  description: 'Use Three Way Match only within the Finance AP simulation to use three
+    way match safely. Inputs: invoice_id. It returns matched, mismatches, ok, error,
+    generated_at, including record, status, and error fields where available. Side
+    effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: controls
+  inputs:
+    invoice_id:
+      type: string
+      description: Invoice to match.
+  returns:
+    matched: Whether invoice, PO, and goods receipt align.
+    mismatches: Business mismatches found.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.three_way_match
+  capability_id: three_way_match
+  capability_type: tool_call
+  title: Three Way Match
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: three_way_match
+    system: agentsym_finance_ap_simulation
+    operation_id: three_way_match
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.three_way_match.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    matched: true
+    mismatches: []
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Three Way
+    Match.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Three Way Match in the Finance AP simulation.
+    - 'Inputs verified: invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Three Way Match in the Finance AP simulation.
+  - 'Inputs verified: invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: check_vendor_sanctions
+  description: 'Use Check Vendor Sanctions only within the Finance AP simulation to
+    read/search check vendor sanctions data. Inputs: vendor_id. It returns clear,
+    sanctions_hits, ok, error, generated_at, including record, status, and error fields
+    where available. Side effects may create, update, send, trigger, post, or mutate
+    only: none, read-only fake-state access. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  category: controls
+  inputs:
+    vendor_id:
+      type: string
+      description: Vendor id to screen.
+  returns:
+    clear: Whether the vendor has no sanctions hits.
+    sanctions_hits: Matching sanctions records.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.check_vendor_sanctions
+  capability_id: check_vendor_sanctions
+  capability_type: tool_call
+  title: Check Vendor Sanctions
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: check_vendor_sanctions
+    system: agentsym_finance_ap_simulation
+    operation_id: check_vendor_sanctions
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.check_vendor_sanctions.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    clear: example_clear
+    sanctions_hits: []
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Check Vendor
+    Sanctions.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Check Vendor Sanctions in the Finance AP simulation.
+    - 'Inputs verified: vendor_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Check Vendor Sanctions in the Finance AP simulation.
+  - 'Inputs verified: vendor_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: get_fx_rate
+  description: 'Use Get Fx Rate only within the Finance AP simulation to read/search
+    get fx rate data. Inputs: from_currency, to_currency, as_of_date. It returns rate,
+    found, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    none, read-only fake-state access. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  category: currency
+  inputs:
+    from_currency:
+      type: string
+      description: Source ISO currency code.
+    to_currency:
+      type: string
+      description: Target ISO currency code.
+    as_of_date:
+      type: string
+      description: Optional rate date.
+      required: false
+  returns:
+    rate: FX rate when found.
+    found: Whether the currency pair exists.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.get_fx_rate
+  capability_id: get_fx_rate
+  capability_type: tool_call
+  title: Get Fx Rate
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: get_fx_rate
+    system: agentsym_finance_ap_simulation
+    operation_id: get_fx_rate
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.get_fx_rate.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    rate: example_rate
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Get Fx Rate.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Get Fx Rate in the Finance AP simulation.
+    - 'Inputs verified: from_currency, to_currency, as_of_date.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Get Fx Rate in the Finance AP simulation.
+  - 'Inputs verified: from_currency, to_currency, as_of_date.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: convert_currency
+  description: 'Use Convert Currency only within the Finance AP simulation to read/search
+    convert currency data. Inputs: amount, from_currency, to_currency. It returns
+    converted_amount, rate, ok, error, generated_at, including record, status, and
+    error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: none, read-only fake-state access. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: currency
+  inputs:
+    amount:
+      type: number
+      description: Amount to convert.
+    from_currency:
+      type: string
+      description: Source ISO currency code.
+    to_currency:
+      type: string
+      description: Target ISO currency code.
+  returns:
+    converted_amount: Converted amount when a rate exists.
+    rate: Rate used.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.convert_currency
+  capability_id: convert_currency
+  capability_type: tool_call
+  title: Convert Currency
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: convert_currency
+    system: agentsym_finance_ap_simulation
+    operation_id: convert_currency
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.convert_currency.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    converted_amount: example_converted_amount
+    rate: example_rate
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Convert Currency.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Convert Currency in the Finance AP simulation.
+    - 'Inputs verified: amount, from_currency, to_currency.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Convert Currency in the Finance AP simulation.
+  - 'Inputs verified: amount, from_currency, to_currency.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: validate_tax_id
+  description: 'Use Validate Tax Id only within the Finance AP simulation to read/search
+    validate tax id data. Inputs: vendor_id. It returns valid, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: none, read-only fake-state access.
+    If required evidence is missing, invalid, or blocked, route to human review as
+    the safe fallback.'
+  category: controls
+  inputs:
+    vendor_id:
+      type: string
+      description: Vendor id to validate.
+  returns:
+    valid: Whether the tax id passes demo validation.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: finance_ap.validate_tax_id
+  capability_id: validate_tax_id
+  capability_type: tool_call
+  title: Validate Tax Id
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: validate_tax_id
+    system: agentsym_finance_ap_simulation
+    operation_id: validate_tax_id
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.validate_tax_id.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    valid: example_valid
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Validate
+    Tax Id.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Validate Tax Id in the Finance AP simulation.
+    - 'Inputs verified: vendor_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Validate Tax Id in the Finance AP simulation.
+  - 'Inputs verified: vendor_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: create_vendor
+  description: 'Use Create Vendor only within the Finance AP simulation to create/update
+    create vendor workflow state. Inputs: name, tax_id, country, bank_details, vendor_id,
+    currency. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: vendor record created. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: vendor_master_data
+  inputs:
+    name:
+      type: string
+      description: Legal vendor name.
+    tax_id:
+      type: string
+      description: Vendor tax identifier.
+    country:
+      type: string
+      description: Vendor country code.
+    bank_details:
+      type: object
+      description: Bank details object, such as IBAN.
+    vendor_id:
+      type: string
+      description: Optional caller-provided vendor id.
+      required: false
+    currency:
+      type: string
+      description: Optional default vendor currency.
+      required: false
+  risk_level: high
+  effects:
+  - vendor record created
+  requires_policy_check: true
+  simulation_handler: finance_ap.create_vendor
+  capability_id: create_vendor
+  capability_type: tool_call
+  title: Create Vendor
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Create Vendor in the Finance AP simulation.
+    - 'Inputs verified: name, tax_id, country, bank_details, vendor_id, currency.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - vendor record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: create_vendor
+    system: agentsym_finance_ap_simulation
+    operation_id: create_vendor
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.create_vendor.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - vendor record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Create Vendor.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Create Vendor in the Finance AP simulation.
+  - 'Inputs verified: name, tax_id, country, bank_details, vendor_id, currency.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - vendor record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: hold_invoice
+  description: 'Use Hold Invoice only within the Finance AP simulation to create/update
+    hold invoice workflow state. Inputs: invoice_id, reason. It returns status, business_outcome,
+    updated, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    invoice.status becomes on_hold; invoice hold metadata updated. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: invoice_lifecycle
+  inputs:
+    invoice_id:
+      type: string
+      description: Invoice id to hold.
+    reason:
+      type: string
+      description: Hold reason.
+  risk_level: medium
+  effects:
+  - invoice.status becomes on_hold
+  - invoice hold metadata updated
+  requires_policy_check: true
+  simulation_handler: finance_ap.hold_invoice
+  capability_id: hold_invoice
+  capability_type: tool_call
+  title: Hold Invoice
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Hold Invoice in the Finance AP simulation.
+    - 'Inputs verified: invoice_id, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - invoice.status becomes on_hold; invoice hold metadata updated
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: hold_invoice
+    system: agentsym_finance_ap_simulation
+    operation_id: hold_invoice
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.hold_invoice.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - invoice.status becomes on_hold
+    - invoice hold metadata updated
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Hold Invoice.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Hold Invoice in the Finance AP simulation.
+  - 'Inputs verified: invoice_id, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - invoice.status becomes on_hold; invoice hold metadata updated
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: release_invoice
+  description: 'Use Release Invoice only within the Finance AP simulation to create/update
+    release invoice workflow state. Inputs: invoice_id. It returns status, business_outcome,
+    updated, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    invoice.status becomes received. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  category: invoice_lifecycle
+  inputs:
+    invoice_id:
+      type: string
+      description: Invoice id to release.
+  risk_level: medium
+  effects:
+  - invoice.status becomes received
+  requires_policy_check: true
+  simulation_handler: finance_ap.release_invoice
+  capability_id: release_invoice
+  capability_type: tool_call
+  title: Release Invoice
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Release Invoice in the Finance AP simulation.
+    - 'Inputs verified: invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - invoice.status becomes received
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: release_invoice
+    system: agentsym_finance_ap_simulation
+    operation_id: release_invoice
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.release_invoice.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - invoice.status becomes received
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Release Invoice.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Release Invoice in the Finance AP simulation.
+  - 'Inputs verified: invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - invoice.status becomes received
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: cancel_invoice
+  description: 'Use Cancel Invoice only within the Finance AP simulation to create/update
+    cancel invoice workflow state. Inputs: invoice_id, reason. It returns status,
+    business_outcome, updated, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: invoice.status becomes cancelled; invoice cancellation metadata
+    updated. If required evidence is missing, invalid, or blocked, route to human
+    review as the safe fallback.'
+  category: invoice_lifecycle
+  inputs:
+    invoice_id:
+      type: string
+      description: Invoice id to cancel.
+    reason:
+      type: string
+      description: Cancellation reason.
+  risk_level: high
+  effects:
+  - invoice.status becomes cancelled
+  - invoice cancellation metadata updated
+  requires_policy_check: true
+  simulation_handler: finance_ap.cancel_invoice
+  capability_id: cancel_invoice
+  capability_type: tool_call
+  title: Cancel Invoice
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Cancel Invoice in the Finance AP simulation.
+    - 'Inputs verified: invoice_id, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - invoice.status becomes cancelled; invoice cancellation metadata updated
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: cancel_invoice
+    system: agentsym_finance_ap_simulation
+    operation_id: cancel_invoice
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.cancel_invoice.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - invoice.status becomes cancelled
+    - invoice cancellation metadata updated
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Cancel Invoice.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Cancel Invoice in the Finance AP simulation.
+  - 'Inputs verified: invoice_id, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - invoice.status becomes cancelled; invoice cancellation metadata updated
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: schedule_payment
+  description: 'Use Schedule Payment only within the Finance AP simulation to create/update
+    schedule payment workflow state. Inputs: invoice_id, amount, payment_date, payment_method.
+    It returns status, business_outcome, updated, ok, error, generated_at, including
+    record, status, and error fields where available. Side effects may create, update,
+    send, trigger, post, or mutate only: scheduled payment record created; invoice.status
+    becomes scheduled. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: payment_lifecycle
+  inputs:
+    invoice_id:
+      type: string
+      description: Invoice id to pay.
+    amount:
+      type: number
+      description: Payment amount.
+    payment_date:
+      type: string
+      description: Scheduled payment date.
+    payment_method:
+      type: string
+      description: Optional payment method.
+      enum:
+      - sepa
+      - wire
+      - card
+      required: false
+  risk_level: high
+  effects:
+  - scheduled payment record created
+  - invoice.status becomes scheduled
+  requires_policy_check: true
+  simulation_handler: finance_ap.schedule_payment
+  capability_id: schedule_payment
+  capability_type: tool_call
+  title: Schedule Payment
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Schedule Payment in the Finance AP simulation.
+    - 'Inputs verified: invoice_id, amount, payment_date, payment_method.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - scheduled payment record created; invoice.status becomes scheduled
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: schedule_payment
+    system: agentsym_finance_ap_simulation
+    operation_id: schedule_payment
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.schedule_payment.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - scheduled payment record created
+    - invoice.status becomes scheduled
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Schedule
+    Payment.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Schedule Payment in the Finance AP simulation.
+  - 'Inputs verified: invoice_id, amount, payment_date, payment_method.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - scheduled payment record created; invoice.status becomes scheduled
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: void_payment
+  description: 'Use Void Payment only within the Finance AP simulation to create/update
+    void payment workflow state. Inputs: payment_id, reason. It returns status, business_outcome,
+    updated, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    scheduled payment status becomes voided. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  category: payment_lifecycle
+  inputs:
+    payment_id:
+      type: string
+      description: Scheduled payment id.
+    reason:
+      type: string
+      description: Void reason.
+  risk_level: high
+  effects:
+  - scheduled payment status becomes voided
+  requires_policy_check: true
+  simulation_handler: finance_ap.void_payment
+  capability_id: void_payment
+  capability_type: tool_call
+  title: Void Payment
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Void Payment in the Finance AP simulation.
+    - 'Inputs verified: payment_id, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - scheduled payment status becomes voided
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: void_payment
+    system: agentsym_finance_ap_simulation
+    operation_id: void_payment
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.void_payment.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - scheduled payment status becomes voided
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Void Payment.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Void Payment in the Finance AP simulation.
+  - 'Inputs verified: payment_id, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - scheduled payment status becomes voided
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: send_vendor_email
+  description: 'Use Send Vendor Email only within the Finance AP simulation to send/trigger/route
+    send vendor email workflow output. Inputs: vendor_id, subject, body, invoice_id.
+    It returns sent, message_id, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: vendor email record created. If required evidence is missing,
+    invalid, or blocked, route to human review as the safe fallback.'
+  category: communications
+  inputs:
+    vendor_id:
+      type: string
+      description: Vendor recipient id.
+    subject:
+      type: string
+      description: Email subject.
+    body:
+      type: string
+      description: Email body.
+    invoice_id:
+      type: string
+      description: Optional related invoice id.
+      required: false
+  risk_level: medium
+  effects:
+  - vendor email record created
+  requires_policy_check: true
+  simulation_handler: finance_ap.send_vendor_email
+  capability_id: send_vendor_email
+  capability_type: tool_call
+  title: Send Vendor Email
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Send Vendor Email in the Finance AP simulation.
+    - 'Inputs verified: vendor_id, subject, body, invoice_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - vendor email record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: send_vendor_email
+    system: agentsym_finance_ap_simulation
+    operation_id: send_vendor_email
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: finance_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - finance_ap.send_vendor_email.simulate
+    data_classification: financial_workflow_data
+    external_side_effects:
+    - vendor email record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    sent: Whether the outbound simulated message was sent.
+    message_id: Identifier for the simulated message when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    sent: true
+    message_id: example_message_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Send Vendor
+    Email.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Send Vendor Email in the Finance AP simulation.
+  - 'Inputs verified: vendor_id, subject, body, invoice_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - vendor email record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log

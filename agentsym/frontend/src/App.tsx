@@ -6,17 +6,57 @@ import {
   fetchJobRuns,
   fetchJobStats,
   fetchJobs,
-  fetchReplay,
+  fetchSimulationReplay,
   runSimulationJob,
   type DomainPack,
-  type ReplayResponse,
+  type SimulationReplayResponse,
   type SimulationJob,
   type SimulationRun,
   type SimulationStats,
 } from "./api";
+import FakeAgentDemo from "./components/FakeAgentDemo";
+import ScenarioRunner from "./components/ScenarioRunner";
 import "./App.css";
 
+type TabId = "batch" | "playground" | "scenario-runs";
+
 function App() {
+  const [activeTab, setActiveTab] = useState<TabId>("batch");
+
+  return (
+    <main className="app">
+      <nav className="tab-shell" aria-label="AgentSym demo tabs">
+        <button
+          type="button"
+          className={activeTab === "batch" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("batch")}
+        >
+          Batch Simulations
+        </button>
+        <button
+          type="button"
+          className={activeTab === "playground" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("playground")}
+        >
+          Playground
+        </button>
+        <button
+          type="button"
+          className={activeTab === "scenario-runs" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("scenario-runs")}
+        >
+          Scenario Runs
+        </button>
+      </nav>
+
+      {activeTab === "batch" ? <BatchSimulationDashboard /> : null}
+      {activeTab === "playground" ? <FakeAgentDemo /> : null}
+      {activeTab === "scenario-runs" ? <ScenarioRunner /> : null}
+    </main>
+  );
+}
+
+function BatchSimulationDashboard() {
   const [health, setHealth] = useState<string>("checking...");
   const [domains, setDomains] = useState<DomainPack[]>([]);
   const [jobs, setJobs] = useState<SimulationJob[]>([]);
@@ -31,7 +71,7 @@ function App() {
   const [stats, setStats] = useState<SimulationStats | null>(null);
   const [runs, setRuns] = useState<SimulationRun[]>([]);
   const [selectedRun, setSelectedRun] = useState<SimulationRun | null>(null);
-  const [replay, setReplay] = useState<ReplayResponse | null>(null);
+  const [replay, setReplay] = useState<SimulationReplayResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -95,11 +135,11 @@ function App() {
 
   async function openRun(run: SimulationRun) {
     setSelectedRun(run);
-    setReplay(await fetchReplay(run.id));
+    setReplay(await fetchSimulationReplay(run.id));
   }
 
   return (
-    <main className="app">
+    <section className="batch-sim">
       <header className="topbar">
         <div>
           <h1>AgentSym</h1>
@@ -248,7 +288,7 @@ function App() {
           </div>
         </aside>
       </section>
-    </main>
+    </section>
   );
 }
 

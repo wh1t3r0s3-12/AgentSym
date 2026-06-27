@@ -172,10 +172,11 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
 
 def build_agent_context(run: Run, state: dict, scenario: dict) -> dict:
     domain = load_domain(run.domain_id)
+    normalized_scenario = _normalize_scenario_script(scenario)
     return {
         "run_id": run.id,
         "domain_id": run.domain_id,
-        "scenario": scenario,
+        "scenario": normalized_scenario,
         "available_tools": [tool.model_dump(mode="json") for tool in domain.tools],
         "state": state,
         "prior_events": [event.model_dump(mode="json") for event in get_events(run.id)],
@@ -190,10 +191,33 @@ def _agent_step(endpoint: str | None, context: dict, scenario: dict, step: int) 
             return AgentStepRequest.model_validate(response.json())
         except Exception as exc:
             return AgentStepRequest(message=f"agent endpoint failed: {exc}", finish=True)
-    script = scenario.get("agent_script") or []
+    script = scenario.get("agent_script") or _agent_actions_to_script(scenario.get("agent_actions") or [])
     if step < len(script):
         return AgentStepRequest.model_validate(script[step])
     return AgentStepRequest(finish=True)
+
+
+def _normalize_scenario_script(scenario: dict) -> dict:
+    normalized = dict(scenario)
+    if not normalized.get("agent_script") and normalized.get("agent_actions"):
+        normalized["agent_script"] = _agent_actions_to_script(normalized.get("agent_actions") or [])
+    return normalized
+
+
+def _agent_actions_to_script(agent_actions: list[dict]) -> list[dict]:
+    script: list[dict] = []
+    for action in agent_actions:
+        tool_name = action.get("tool_name") or action.get("tool")
+        script.append(
+            {
+                "tool_name": tool_name,
+                "args": action.get("args") or {},
+                "reasoning": action.get("rationale") or action.get("label"),
+                "message": action.get("label"),
+                "finish": False,
+            }
+        )
+    return script
 
 
 def _hash(value: dict) -> str:
