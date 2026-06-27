@@ -14,7 +14,7 @@ function App() {
 
   return (
     <main className="app">
-      <h1>AgentFlight</h1>
+      <h1>AgentSym</h1>
       <p className="tagline">CI/CD for tool-using business agents</p>
       <section className="status-card">
         <h2>Backend</h2>

@@ -1,4 +1,4 @@
-# AgentFlight (B0 — Repo Shell)
+# AgentSym (B0 - Repo Shell)
 
 Hackathon MVP scaffold: FastAPI backend + React/Vite frontend.
 
@@ -14,7 +14,7 @@ Open **two** terminals.
 ### Terminal 1 — Backend
 
 ```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentflight\backend
+cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
@@ -23,7 +23,7 @@ pip install -r requirements.txt
 ### Terminal 2 — Frontend
 
 ```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentflight\frontend
+cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\frontend
 npm install
 ```
 
@@ -32,7 +32,7 @@ npm install
 ### Terminal 1 — Backend
 
 ```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentflight\backend
+cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\backend
 .\.venv\Scripts\Activate.ps1
 uvicorn app:app --reload --port 8000
 ```
@@ -43,18 +43,18 @@ API docs: http://localhost:8000/docs
 ### Terminal 2 — Frontend
 
 ```powershell
-cd c:\VSCodeFolders\ParisBuildHackathon\agentflight\frontend
+cd c:\VSCodeFolders\ParisBuildHackathon\agentsym\frontend
 npm run dev
 ```
 
 Open: http://localhost:5173
 
-The UI should show **Backend: ok (agentflight-backend)**.
+The UI should show **Backend: ok (agentsym-backend)**.
 
 ## Project layout
 
 ```txt
-agentflight/
+agentsym/
   backend/     FastAPI + shared Pydantic models
   frontend/    React + Vite dashboard shell
 ```

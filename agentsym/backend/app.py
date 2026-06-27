@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="AgentFlight", version="0.1.0")
+app = FastAPI(title="AgentSym", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -14,7 +14,7 @@ app.add_middleware(
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "agentflight-backend"}
+    return {"status": "ok", "service": "agentsym-backend"}
 
 
 @app.get("/domains")
