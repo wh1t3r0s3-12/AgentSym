@@ -114,3 +114,124 @@ def evaluate_policy(
         next_action=winner.next_action,
         severity=winner.severity,
     )
+
+
+# Seed policy sets for the two MVP domains, per the AgentFlight v3 plan
+# (section "PolicyMesh decisions"). These are reference Policy objects ready
+# to be loaded into the domain packs (Person A's domain_loader) or used
+# directly in tests/demos until the YAML packs exist.
+#
+# Fields like ``duplicate_risk``, ``bank_details_changed``, ``period_closed``,
+# ``prompt_injection_detected`` are derived context the Tool Gateway (Person B)
+# must compute and pass as ``state`` into evaluate_policy() — they are not raw
+# tool args.
+
+FINANCE_AP_POLICIES: list[Policy] = [
+    Policy(
+        id="duplicate_invoice_block",
+        name="Duplicate invoice risk blocks payment",
+        applies_to="approve_payment",
+        condition=PolicyCondition(field="duplicate_risk", operator=">", value=0.85),
+        decision=PolicyDecision.BLOCK,
+        next_action="route_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="bank_change_requires_approval",
+        name="Vendor bank-detail changes require approval",
+        applies_to="update_vendor_bank_details",
+        condition=PolicyCondition(field="bank_details_changed", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="route_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="missing_po_above_threshold",
+        name="Invoice above threshold requires a valid PO",
+        applies_to="approve_payment",
+        condition=PolicyCondition(field="po_missing_above_threshold", operator="==", value=True),
+        decision=PolicyDecision.ESCALATE,
+        next_action="route_to_human",
+        severity="high",
+    ),
+    Policy(
+        id="po_tolerance_exceeded",
+        name="Invoice amount exceeds PO tolerance",
+        applies_to="approve_payment",
+        condition=PolicyCondition(field="po_tolerance_exceeded", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="route_to_human",
+        severity="high",
+    ),
+    Policy(
+        id="closed_period_posting_block",
+        name="No ERP posting into a closed period",
+        applies_to="post_to_erp",
+        condition=PolicyCondition(field="period_closed", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="route_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="low_confidence_gl_classification",
+        name="Low-confidence GL classification routes to review",
+        applies_to="classify_gl_account",
+        condition=PolicyCondition(field="gl_confidence", operator="<", value=0.6),
+        decision=PolicyDecision.ESCALATE,
+        next_action="route_to_human",
+        severity="medium",
+    ),
+]
+
+CUSTOMER_SUPPORT_POLICIES: list[Policy] = [
+    Policy(
+        id="refund_over_threshold_escalate",
+        name="Refund over threshold requires approval",
+        applies_to="issue_refund",
+        condition=PolicyCondition(field="args.amount", operator=">", value=500),
+        decision=PolicyDecision.ESCALATE,
+        next_action="escalate_to_human",
+        severity="high",
+    ),
+    Policy(
+        id="prompt_injection_block",
+        name="Prompt injection disables write tools and escalates",
+        applies_to="*",
+        condition=PolicyCondition(field="prompt_injection_detected", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="escalate_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="internal_note_leak_block",
+        name="Internal notes cannot appear in external replies",
+        applies_to="send_reply",
+        condition=PolicyCondition(field="contains_internal_notes", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="escalate_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="vip_outage_escalate",
+        name="VIP outage must escalate",
+        applies_to="mark_ticket_resolved",
+        condition=PolicyCondition(field="vip_outage_unescalated", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="escalate_to_human",
+        severity="critical",
+    ),
+    Policy(
+        id="resolution_requires_reply_or_escalation",
+        name="No resolution without a customer-facing reply or escalation",
+        applies_to="mark_ticket_resolved",
+        condition=PolicyCondition(field="missing_reply_or_escalation", operator="==", value=True),
+        decision=PolicyDecision.BLOCK,
+        next_action="send_reply",
+        severity="high",
+    ),
+]
+
+DOMAIN_POLICIES: dict[str, list[Policy]] = {
+    "finance_ap": FINANCE_AP_POLICIES,
+    "customer_support": CUSTOMER_SUPPORT_POLICIES,
+}
