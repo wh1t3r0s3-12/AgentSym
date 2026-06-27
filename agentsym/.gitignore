@@ -1,8 +1,10 @@
 .venv/
 backend/.venv/
+backend/*.sqlite3
 frontend/node_modules/
 frontend/dist/
 __pycache__/
+.pycache/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
