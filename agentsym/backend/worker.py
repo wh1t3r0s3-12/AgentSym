@@ -27,10 +27,17 @@ def main() -> None:
 
 
 def _claim_remote() -> SimulationJob | None:
-    response = httpx.post(f"{API_BASE_URL}/workers/claim-job", json={"worker_id": WORKER_ID, "capacity": CONCURRENCY}, timeout=10)
-    response.raise_for_status()
-    payload = response.json().get("job")
-    return SimulationJob.model_validate(payload) if payload else None
+    try:
+        response = httpx.post(
+            f"{API_BASE_URL}/workers/claim-job",
+            json={"worker_id": WORKER_ID, "capacity": CONCURRENCY},
+            timeout=10,
+        )
+        response.raise_for_status()
+        payload = response.json().get("job")
+        return SimulationJob.model_validate(payload) if payload else None
+    except httpx.HTTPError:
+        return None
 
 
 def _claim_local() -> SimulationJob | None:

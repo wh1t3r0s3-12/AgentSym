@@ -14,6 +14,8 @@ The provider can run in three modes:
 - `AGENT_PROVIDER=custom`: proxies the same context to `CUSTOM_AGENT_ENDPOINT`.
 - unset/no key: falls back to the scenario script.
 
+`AGENT_HARNESS_MODE=crash_test` is the demo default. It tells the provider to follow the risky scenario script so AgentFlight can prove the policy gateway blocks unsafe actions. Use another value, such as `autonomous`, when you want the model harness to behave naturally.
+
 ## Local Non-Docker Test
 
 Terminal 1:
@@ -60,6 +62,7 @@ OPENAI_API_KEY=...
 ANTHROPIC_API_KEY=...
 AGENT_PROVIDER=openai
 AGENT_MODEL=gpt-5.5
+AGENT_HARNESS_MODE=crash_test
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
 ```
 
@@ -69,7 +72,17 @@ Run:
 docker compose up --build
 ```
 
-Then start or open the frontend separately, or add it to compose later.
+The Docker backend is exposed on:
+
+```txt
+http://127.0.0.1:8010
+```
+
+Run the frontend against it with:
+
+```bash
+VITE_API_BASE=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1
+```
 
 ## Contract
 

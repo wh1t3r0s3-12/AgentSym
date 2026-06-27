@@ -134,11 +134,11 @@ def execute_run(run_id: str, job: SimulationJob | None = None) -> Run:
             record_event(run.id, EventType.AGENT_CONTEXT.value, {"context": context})
             action = _agent_step(job.agent_endpoint if job else None, context, scenario, step)
             run.step_count = step + 1
+            if action.message:
+                record_event(run.id, EventType.AGENT_MESSAGE.value, {"message": action.message})
             if action.finish:
                 run.status = RunStatus.FINISHED
                 break
-            if action.message:
-                record_event(run.id, EventType.AGENT_MESSAGE.value, {"message": action.message})
             if action.tool_name:
                 state, _result = sandbox.execute_tool_call(action.tool_name, action.args)
                 update_run(run, state)
