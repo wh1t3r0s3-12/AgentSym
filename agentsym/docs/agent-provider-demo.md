@@ -57,9 +57,18 @@ cp .env.example .env
 Set:
 
 ```bash
-OPENAI_API_KEY=...
-# or
 ANTHROPIC_API_KEY=...
+AGENT_PROVIDER=anthropic
+AGENT_MODEL=claude-sonnet-4-6
+AGENT_HARNESS_MODE=crash_test
+ANTHROPIC_VERSION=2023-06-01
+DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+Or for OpenAI:
+
+```bash
+OPENAI_API_KEY=...
 AGENT_PROVIDER=openai
 AGENT_MODEL=gpt-5.5
 AGENT_HARNESS_MODE=crash_test
@@ -69,7 +78,7 @@ DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
 Run:
 
 ```bash
-docker compose up --build
+docker compose up --build -d backend agent-provider-demo simulation-worker
 ```
 
 The Docker backend is exposed on:
@@ -82,6 +91,25 @@ Run the frontend against it with:
 
 ```bash
 VITE_API_BASE=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1
+```
+
+Quick health checks:
+
+```bash
+curl http://127.0.0.1:8010/health
+curl http://127.0.0.1:9000/health
+```
+
+Expected provider health in Claude mode:
+
+```json
+{
+  "status": "ok",
+  "service": "agent-provider-demo",
+  "provider": "anthropic",
+  "model": "claude-sonnet-4-6",
+  "harness_mode": "crash_test"
+}
 ```
 
 ## Contract

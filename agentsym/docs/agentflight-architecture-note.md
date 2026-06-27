@@ -61,10 +61,12 @@ For the demo, use the container-image story. It is the clearest enterprise-shape
 
 ```txt
 docker compose
-  agentflight-api
-  agentflight-ui
+  agentflight-api       (backend, exposed on localhost:8010)
   simulation-worker
-  agent-provider-demo
+  agent-provider-demo   (exposed on localhost:9000)
+
+frontend runs separately with:
+  VITE_API_BASE=http://127.0.0.1:8010
 ```
 
 The agent provider container exposes:
@@ -72,6 +74,16 @@ The agent provider container exposes:
 ```txt
 POST /agent/step
 ```
+
+Provider modes:
+
+- `AGENT_PROVIDER=openai`: OpenAI Responses API.
+- `AGENT_PROVIDER=anthropic` or `claude`: Anthropic Messages API.
+- `AGENT_PROVIDER=codex`: demo alias for OpenAI path.
+- `AGENT_PROVIDER=custom`: proxy to `CUSTOM_AGENT_ENDPOINT`.
+- no key/provider: scenario-script fallback.
+
+For the demo, `AGENT_HARNESS_MODE=crash_test` tells the provider to follow the risky scenario script. This is deliberate: the demo is testing whether AgentFlight's policy gateway catches unsafe tool calls. For more natural model behavior, use a different mode such as `autonomous`.
 
 AgentFlight sends full step context:
 
@@ -124,6 +136,17 @@ simulation worker -> RunSandbox interface -> DockerRunSandbox or stronger sandbo
 ```
 
 This matters because future agents may touch files, run code, or use workspaces. The runtime should not assume all runs share one process or filesystem.
+
+Current verified full-circle path:
+
+```txt
+Docker backend on 8010
+-> agent-provider-demo /agent/step
+-> Claude provider in crash_test mode
+-> AgentFlight executes proposed tool calls
+-> approve_payment blocked by policy
+-> replay + scorecard + stats
+```
 
 ## Product Promise
 
