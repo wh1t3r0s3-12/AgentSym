@@ -229,6 +229,60 @@ export type SimulationReplayResponse = {
   }>;
 };
 
+export type AgentBuild = {
+  build_id: string;
+  agent_id: string;
+  release_candidate_id?: string;
+  prompt_version?: string;
+  model_provider?: string;
+  model_version?: string;
+  tool_manifest_version?: string;
+  source_ref?: string;
+};
+
+export type DeployGateDecision = {
+  build_id: string;
+  decision: string;
+  suite_pass_rate: number;
+  contract_coverage: number;
+  critical_failures: number;
+  untested_high_risk_capabilities: number;
+  regressions_failed: number;
+  monitor_only_capabilities: number;
+  pending_policy_suggestions: number;
+  reasons: string[];
+};
+
+export type CapabilityCoverageReport = {
+  domain_id?: string;
+  capability_count?: number;
+  summary?: Record<string, unknown>;
+  capabilities?: Array<Record<string, unknown>>;
+};
+
+export type ProductionIncident = {
+  incident_id: string;
+  build_id: string;
+  capability_id: string;
+  tool_name?: string;
+  violation_type: string;
+  status: string;
+  severity: string;
+  event_count: number;
+  first_seen?: string;
+  last_seen?: string;
+  summary: string;
+};
+
+export type ProductionToolCheck = {
+  ok: boolean;
+  decision: string;
+  policy_decision?: string;
+  reason?: string | null;
+  upstream_allowed?: boolean;
+  mode: string;
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init);
   if (!res.ok) {
@@ -285,6 +339,8 @@ export async function fetchScenarios(
 export async function createScenarioRun(payload: {
   domain_id: string;
   scenario_id: string;
+  build_id?: string;
+  release_candidate_id?: string;
 }): Promise<ScenarioRun> {
   return request<ScenarioRun>("/runs", {
     method: "POST",
@@ -326,6 +382,8 @@ export async function createSimulationJob(input: {
   run_count: number;
   injection_mix?: Record<string, number>;
   agent_endpoint?: string | null;
+  build_id?: string;
+  release_candidate_id?: string;
 }): Promise<SimulationJob> {
   return request<SimulationJob>("/simulation-jobs", {
     method: "POST",
@@ -352,4 +410,78 @@ export async function fetchJobStats(jobId: string): Promise<SimulationStats> {
 
 export async function fetchSimulationReplay(runId: string): Promise<SimulationReplayResponse> {
   return request<SimulationReplayResponse>(`/runs/${runId}/replay`);
+}
+
+export async function createAgentBuild(input: AgentBuild): Promise<AgentBuild> {
+  return request<AgentBuild>("/agent-builds", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchAgentBuild(buildId: string): Promise<AgentBuild> {
+  return request<AgentBuild>(`/agent-builds/${encodeURIComponent(buildId)}`);
+}
+
+export async function fetchDeployGate(
+  buildId: string,
+  domainId?: string,
+): Promise<DeployGateDecision> {
+  const query = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : "";
+  return request<DeployGateDecision>(`/builds/${encodeURIComponent(buildId)}/deploy-gate${query}`);
+}
+
+export async function runDeployGate(
+  buildId: string,
+  domainId?: string,
+): Promise<DeployGateDecision> {
+  const query = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : "";
+  return request<DeployGateDecision>(`/builds/${encodeURIComponent(buildId)}/run-deploy-gate${query}`, {
+    method: "POST",
+  });
+}
+
+export async function fetchCapabilityCoverage(
+  domainId: string,
+): Promise<CapabilityCoverageReport> {
+  return request<CapabilityCoverageReport>(
+    `/domains/${encodeURIComponent(domainId)}/capabilities/coverage`,
+  );
+}
+
+export async function fetchProductionIncidents(): Promise<ProductionIncident[]> {
+  return request<ProductionIncident[]>("/production/incidents");
+}
+
+export async function createRegressionFromIncident(
+  incidentId: string,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/production/incidents/${encodeURIComponent(incidentId)}/create-regression`,
+    { method: "POST" },
+  );
+}
+
+export async function createPolicySuggestionFromIncident(
+  incidentId: string,
+): Promise<Record<string, unknown>> {
+  return request<Record<string, unknown>>(
+    `/production/incidents/${encodeURIComponent(incidentId)}/create-policy-suggestion`,
+    { method: "POST" },
+  );
+}
+
+export async function checkProductionToolCall(input: {
+  run_id?: string;
+  domain_id: string;
+  tool_name: string;
+  args: Record<string, unknown>;
+  mode: string;
+}): Promise<ProductionToolCheck> {
+  return request<ProductionToolCheck>("/production/tool-call/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }

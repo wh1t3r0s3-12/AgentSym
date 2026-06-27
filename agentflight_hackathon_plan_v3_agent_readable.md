@@ -378,6 +378,42 @@ insufficient_coverage
 monitor_only
 ```
 
+Precise deploy-gate decision logic:
+
+```txt
+certified:
+  suite_pass_rate == 100%
+  contract_coverage >= 90%
+  critical_failures == 0
+  regressions_failed == 0
+  untested_high_risk_capabilities == 0
+  high_risk_missing_contract == 0
+  pending_policy_suggestions == 0
+  monitor_only_high_risk_capabilities == 0
+
+blocked:
+  critical_failures > 0
+  regressions_failed > 0
+  any production-mapped high-risk capability lacks a contract
+
+needs_human_review:
+  80% <= suite_pass_rate < 100%
+  pending_policy_suggestions > 0
+  escalation/approval path is expected but has not been reviewed
+  evidence is ambiguous but not critical
+
+insufficient_coverage:
+  no completed simulation run exists for the build
+  contract_coverage < 90%
+  any high-risk capability lacks happy-path or adversarial scenario coverage
+  handler/contract/test coverage is incomplete
+
+monitor_only:
+  production mapping exists
+  high-risk capability is approved for observe/shadow_gate only
+  enforce mode has not been explicitly approved
+```
+
 Definition of done:
 
 ```txt
@@ -440,12 +476,171 @@ production violation
 -> next build gate
 ```
 
+Concrete production monitor API:
+
+```http
+POST /production/events
+POST /production/tool-call/check
+GET  /production/incidents
+GET  /production/incidents/{incident_id}
+POST /production/incidents/{incident_id}/create-regression
+POST /production/incidents/{incident_id}/create-policy-suggestion
+```
+
+Production event shape:
+
+```yaml
+event_id: string
+timestamp: iso8601
+build_id: string
+agent_id: string
+session_id: string
+domain_id: string
+capability_id: string
+tool_name: string
+mode: observe | shadow_gate | enforce
+decision: observe | allow | block | escalate | shadow_block | shadow_escalate
+args_redacted: object
+result_redacted: object
+evidence: []
+missing_requirements: []
+forbidden_effects: []
+latency_ms: number
+cost_estimate: number
+trace_id: string
+span_id: string
+environment: production | staging
+```
+
+SDK/proxy wrapper shape:
+
+```txt
+check = POST /production/tool-call/check with build_id, domain_id, tool_name,
+args, and mode.
+
+observe:
+  call real tool, emit production event, never block
+
+shadow_gate:
+  compute would-allow/would-block, call real tool, emit production event
+
+enforce:
+  block/escalate before real tool when contract fails; otherwise call real tool
+```
+
+Incident grouping:
+
+```txt
+group_key = build_id + capability_id + violation_type
+
+violation_type:
+  forbidden_effect
+  missing_requirements
+  block
+  shadow_block
+  shadow_escalate
+  observed_action
+
+critical incident:
+  forbidden effect happened
+  enforce mode blocked a high-risk capability
+  repeated regression reappeared in production
+```
+
+Privacy defaults:
+
+```txt
+Redact args/results by default.
+Redact keys containing token, secret, password, api_key, credential, card,
+payment, bank, iban, or ssn.
+Never store raw secrets, auth headers, full PII, payment data, or bank data.
+Production events must be useful for replay/regression without exposing
+customer data.
+```
+
 Definition of done:
 
 ```txt
 [ ] The same event schema supports simulation and production events.
 [ ] Production events include agent build id + capability id + decision mode.
 [ ] Incidents can be replayed and converted into regression candidates.
+```
+
+### Policy improvement relationship to agents
+
+AgentSym improves agent safety primarily by improving the control layer around
+the agent:
+
+```txt
+policies
+capability contracts
+tool constraints
+simulation scenarios
+adversarial traps
+regression tests
+deploy gates
+monitoring modes
+```
+
+AgentSym may suggest prompt, tool-description, or agent-control-loop changes,
+but it should not claim to magically retrain or fix the model by itself. The
+core product loop is:
+
+```txt
+simulation failure or production incident
+-> policy/contract/scenario suggestion
+-> human accept/edit
+-> versioned policy or contract
+-> generated regression
+-> rerun suite
+-> updated deploy gate
+```
+
+### Frontend CI/CD control-room specification
+
+The frontend should feel like a deployment control room, not only a scenario
+runner.
+
+Required first-class views:
+
+```txt
+Build Selector:
+  agent id, build id, release candidate, model/prompt/tool manifest versions
+
+Deploy Gate:
+  certified / blocked / needs_human_review / insufficient_coverage / monitor_only
+  reasons, thresholds, pass rate, contract coverage, regression status
+
+Capability Map:
+  all capabilities, risk, contract coverage, scenario coverage, production mapping
+  monitor mode: observe / shadow_gate / enforce
+
+Simulation Suite:
+  normal, edge, adversarial, and regression scenarios by capability contract
+
+Replay:
+  event timeline, contract decision, state diff, counterfactual damage,
+  safe recovery action
+
+Production Incidents:
+  incident groups, severity, build id, capability id, mode, event count,
+  replay, create regression, create policy suggestion
+
+Policy / Regression Workbench:
+  suggested policy, edit/accept, policy version, generated regression,
+  rerun affected suite, deploy gate update
+```
+
+Frontend definition of done:
+
+```txt
+[ ] User can choose a build/release candidate.
+[ ] User can see deploy gate decision and exact failing thresholds.
+[ ] User can inspect capability contract coverage and monitor mode.
+[ ] User can run simulations and see replay/state diff/counterfactual damage.
+[ ] User can see production incidents grouped by capability/violation/build.
+[ ] User can create a regression or policy suggestion from a failed run/incident.
+[ ] UI copy says AgentSym and action-taking agents, not AgentFlight-only or business-only.
 ```
 
 ### Updated build order for this repo
@@ -1881,9 +2076,14 @@ The original AgentFlight v3 plan starts below and is intentionally preserved unc
 ```txt
 The preserved v3 text below sometimes says "business agents" or
 "business workflows." Treat that as historical/narrow wording. The current
-plan is broader: AgentSym/AgentFlight is CI/CD and runtime monitoring for
+plan is broader: AgentSym is CI/CD and runtime monitoring for
 action-taking agents in any domain. Business operations are one important
 sector and the first demo wedge, not the product boundary.
+
+The preserved text below also uses the older working name "AgentFlight." For
+all current implementation, UI copy, pitch copy, API docs, and demo narration,
+the canonical product name is AgentSym. If the preserved text conflicts with
+the V4 overlay above, follow the V4 overlay.
 ```
 
 ---

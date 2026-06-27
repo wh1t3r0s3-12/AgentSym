@@ -164,9 +164,10 @@ def load_seed_state(domain_id: str, refs: list[str] | None = None) -> dict[str, 
     if not seed:
         seed_path = SEED_DATA_DIR / f"{domain_id}_seed.json"
         seed = json.loads(seed_path.read_text(encoding="utf-8")) if seed_path.exists() else {}
-    if not refs:
-        return seed
-    return {ref: seed.get(ref, {}) for ref in refs}
+    # Handlers operate over entity-shaped state (for example
+    # ``state["invoices"]["INV-001"]``). Scenario refs document which records
+    # matter, but returning a ref-keyed dict breaks every stateful handler.
+    return seed
 
 
 def clear_cache() -> None:

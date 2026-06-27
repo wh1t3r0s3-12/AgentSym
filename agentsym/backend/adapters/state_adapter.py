@@ -108,6 +108,8 @@ def diff_state(before: dict[str, Any], after: dict[str, Any]) -> list[dict[str, 
 
 def reset_all() -> None:
     """Test helper. Clears all run state (stub mode only; no-op in real mode)."""
+    if _USE_REAL and callable(getattr(_real, "reset_all", None)):
+        return _real.reset_all()
     _RUN_STATES.clear()
 
 

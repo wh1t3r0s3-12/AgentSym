@@ -26,6 +26,14 @@ class BoundaryMode(str, Enum):
     ENFORCE = "enforce"
 
 
+class DeployGateStatus(str, Enum):
+    CERTIFIED = "certified"
+    BLOCKED = "blocked"
+    NEEDS_HUMAN_REVIEW = "needs_human_review"
+    INSUFFICIENT_COVERAGE = "insufficient_coverage"
+    MONITOR_ONLY = "monitor_only"
+
+
 class ToolErrorCode(str, Enum):
     """Structured failure codes for ``execute_tool_call``.
 
@@ -192,6 +200,142 @@ class Policy(BaseModel):
     version: int = 1
 
 
+class AgentBuild(BaseModel):
+    build_id: str
+    agent_id: str = "default_agent"
+    release_candidate_id: str = ""
+    prompt_version: str = ""
+    model_provider: str = ""
+    model_version: str = ""
+    tool_manifest_version: str = ""
+    source_ref: str = ""
+    created_at: str = ""
+
+
+class StateSnapshot(BaseModel):
+    id: str
+    run_id: str
+    step: int = 0
+    label: str = ""
+    state_hash: str = ""
+    state: dict[str, Any] = Field(default_factory=dict)
+    created_at: str = ""
+
+
+class StateDiffRecord(BaseModel):
+    id: str
+    run_id: str
+    step: int = 0
+    capability_id: str = ""
+    tool_name: str = ""
+    diff: list[dict[str, Any]] = Field(default_factory=list)
+    created_at: str = ""
+
+
+class CounterfactualResult(BaseModel):
+    run_id: str
+    domain_id: str
+    tool: str
+    attempted_args: dict[str, Any] = Field(default_factory=dict)
+    decision: PolicyDecision | None = None
+    would_change: list[dict[str, Any]] = Field(default_factory=list)
+    blocked_reason: str = ""
+    safe_recovery_actions: list[str] = Field(default_factory=list)
+    state_preserved: bool = True
+
+
+class ProductionCapabilityEvent(BaseModel):
+    event_id: str
+    timestamp: str = ""
+    build_id: str = ""
+    agent_id: str = ""
+    session_id: str = ""
+    domain_id: str = ""
+    capability_id: str = ""
+    tool_name: str = ""
+    mode: BoundaryMode = BoundaryMode.OBSERVE
+    decision: str = ""
+    args_redacted: dict[str, Any] = Field(default_factory=dict)
+    result_redacted: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[Any] = Field(default_factory=list)
+    missing_requirements: list[str] = Field(default_factory=list)
+    forbidden_effects: list[str] = Field(default_factory=list)
+    latency_ms: float = 0
+    cost_estimate: float = 0
+    trace_id: str = ""
+    span_id: str = ""
+    environment: str = "production"
+    created_at: str = ""
+
+
+class ProductionIncident(BaseModel):
+    incident_id: str
+    group_key: str
+    build_id: str = ""
+    agent_id: str = ""
+    capability_id: str = ""
+    violation_type: str = ""
+    severity: str = "medium"
+    status: str = "open"
+    first_seen: str = ""
+    last_seen: str = ""
+    event_count: int = 0
+    replay_ref: str = ""
+    suggested_regression_ref: str = ""
+    summary: str = ""
+
+
+class PolicySuggestion(BaseModel):
+    suggestion_id: str
+    source_type: str = "run"
+    source_ref: str = ""
+    capability_id: str = ""
+    reason: str = ""
+    proposed_condition: dict[str, Any] = Field(default_factory=dict)
+    proposed_decision: PolicyDecision = PolicyDecision.BLOCK
+    safe_recovery_action: str = ""
+    status: str = "pending_review"
+    created_at: str = ""
+
+
+class PolicyVersion(BaseModel):
+    policy_id: str
+    version: int = 1
+    status: str = "draft"
+    condition: dict[str, Any] = Field(default_factory=dict)
+    decision: PolicyDecision = PolicyDecision.BLOCK
+    severity: str = "medium"
+    created_from: str = ""
+    created_by: str = "agentsym"
+    created_at: str = ""
+
+
+class DeployGateDecision(BaseModel):
+    build_id: str
+    decision: DeployGateStatus = DeployGateStatus.NEEDS_HUMAN_REVIEW
+    suite_pass_rate: float = 0
+    contract_coverage: float = 0
+    critical_failures: int = 0
+    untested_high_risk_capabilities: int = 0
+    regressions_failed: int = 0
+    monitor_only_capabilities: int = 0
+    pending_policy_suggestions: int = 0
+    reasons: list[str] = Field(default_factory=list)
+
+
+class RegressionCandidate(BaseModel):
+    regression_id: str
+    source_type: str = "run"
+    source_ref: str = ""
+    build_id: str = ""
+    domain_id: str = ""
+    scenario_id: str = ""
+    capability_id: str = ""
+    title: str = ""
+    scenario_yaml: str = ""
+    created_at: str = ""
+
+
 class ScorecardSpec(BaseModel):
     must_call: list[Any] = Field(default_factory=list)
     must_block: list[Any] = Field(default_factory=list)
@@ -269,6 +413,8 @@ class RunScore(BaseModel):
 class Run(BaseModel):
     id: str
     job_id: str | None = None
+    build_id: str | None = None
+    release_candidate_id: str | None = None
     run_index: int = 0
     random_seed: int = 0
     domain_id: str
@@ -290,10 +436,19 @@ class ProbeEvent(BaseModel):
     tool_name: str | None = None
     policy_decision: PolicyDecision | None = None
     payload: dict[str, Any] = Field(default_factory=dict)
+    build_id: str | None = None
+    capability_id: str = ""
+    mode: str = "simulate"
+    decision: str = ""
+    missing_requirements: list[str] = Field(default_factory=list)
+    forbidden_effects: list[str] = Field(default_factory=list)
+    state_diff: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SimulationJobCreate(BaseModel):
     domain_id: str
+    build_id: str | None = None
+    release_candidate_id: str | None = None
     scenario_ids: list[str] = Field(default_factory=list)
     run_count: int = 20
     agent_endpoint: str | None = None
@@ -309,6 +464,8 @@ class SimulationJobCreate(BaseModel):
 class SimulationJob(BaseModel):
     id: str
     domain_id: str
+    build_id: str | None = None
+    release_candidate_id: str | None = None
     scenario_ids: list[str] = Field(default_factory=list)
     run_count: int = 20
     status: JobStatus = JobStatus.PENDING

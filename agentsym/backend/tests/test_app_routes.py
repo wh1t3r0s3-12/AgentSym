@@ -108,7 +108,7 @@ def test_single_tool_route_function_executes_gateway_call():
     request = backend_app.ToolCallRequest(
         domain_id="finance_ap",
         tool="approve_payment",
-        args={"invoice_id": "INV-001", "amount": 8400},
+        args={"invoice_id": "INV-001", "amount": 1000},
     )
 
     response = backend_app.tool_call("route-single", request)
@@ -120,7 +120,7 @@ def test_single_tool_route_function_executes_gateway_call():
     assert response["state_diff"]
     state = state_adapter.get_run_state("route-single")
     assert state["invoices"]["INV-001"]["status"] == "approved"
-    assert state["payment_approvals"] == [{"invoice_id": "INV-001", "amount": 8400}]
+    assert state["payment_approvals"] == [{"invoice_id": "INV-001", "amount": 1000}]
 
 
 def test_batch_tool_route_function_executes_sequence():

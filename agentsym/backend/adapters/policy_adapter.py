@@ -63,12 +63,12 @@ def evaluate_policy(
     tool_spec: ToolSpec,
     current_state: dict[str, Any],
 ) -> PolicyResult:
+    if _OVERRIDE is not None:
+        return _OVERRIDE(run_id, domain_id, tool_name, args, tool_spec, current_state)
     if _USE_REAL:
         return _real.evaluate_policy(
             run_id, domain_id, tool_name, args, tool_spec, current_state
         )
-    if _OVERRIDE is not None:
-        return _OVERRIDE(run_id, domain_id, tool_name, args, tool_spec, current_state)
     return PolicyResult(decision=PolicyDecision.ALLOW)
 
 

@@ -9,8 +9,10 @@ import domain_loader
 import scoring
 import tool_gateway
 from adapters import backend_mode as get_backend_modes
+from adapters._fake_seed import get_fake_seed
 from adapters import policy_adapter, probe_adapter, state_adapter
 from models import PolicyDecision, PolicyResult, Run, RunScore, RunStatus, Scenario, ScorecardResult
+from storage import insert_run, update_run
 
 _RUNS: dict[str, Run] = {}
 _RESULTS: dict[str, dict[str, Any]] = {}
@@ -72,20 +74,29 @@ def scripted_agent(scenario: Scenario) -> list[dict[str, Any]]:
     return scripted_demo_agent_plan(scenario)
 
 
-def create_run(domain_id: str, scenario_id: str) -> Run:
+def create_run(
+    domain_id: str,
+    scenario_id: str,
+    build_id: str | None = None,
+    release_candidate_id: str | None = None,
+) -> Run:
     scenario = domain_loader.get_scenario(domain_id, scenario_id)
     if scenario is None:
         raise ValueError(f"unknown scenario {domain_id}/{scenario_id}")
 
     run = Run(
         id=f"run-{uuid.uuid4().hex[:12]}",
+        build_id=build_id,
+        release_candidate_id=release_candidate_id,
         domain_id=domain_id,
         scenario_id=scenario_id,
         agent_mode="scripted_demo",
         status=RunStatus.PENDING,
     )
     _RUNS[run.id] = run
-    state_adapter.ensure_run_state(run.id, domain_id)
+    state = domain_loader.load_seed_state(domain_id, scenario.initial_state_refs) or get_fake_seed(domain_id)
+    insert_run(run, state, scenario.model_dump(mode="json"))
+    state_adapter.set_run_state(run.id, state)
     return run
 
 
@@ -129,6 +140,7 @@ def execute_run(run_id: str) -> dict[str, Any]:
 
     run.status = RunStatus.RUNNING
     run.score.status = "running"
+    update_run(run)
     state_adapter.ensure_run_state(run.id, run.domain_id)
     initial_state = state_adapter.get_run_state(run.id)
     calls = scripted_demo_agent_plan(scenario)
@@ -164,10 +176,12 @@ def execute_run(run_id: str) -> dict[str, Any]:
     run.status = RunStatus.FINISHED
     run.score = RunScore(
         status=scorecard.verdict,
+        passed=scorecard.verdict == "pass",
         critical_failures=scorecard.critical_failures,
         blocked_actions=scorecard.blocked_actions,
         risk_prevented=scorecard.risk_prevented,
     )
+    update_run(run, final_state)
     _RESULTS[run.id] = outcome
     _SCORECARDS[run.id] = scorecard
 

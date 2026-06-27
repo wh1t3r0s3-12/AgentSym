@@ -21,6 +21,7 @@ from typing import Any
 
 import handler_generation
 import tool_registry
+import storage
 from adapters import policy_adapter, probe_adapter, state_adapter
 from models import (
     HandlerResult,
@@ -44,14 +45,26 @@ def _emit(
     payload: dict[str, Any],
     event_type: str = "tool_call",
 ) -> None:
+    build_id = None
+    try:
+        loaded = storage.get_run(run_id)
+        if loaded:
+            build_id = loaded[0].build_id
+    except Exception:
+        build_id = None
     probe_adapter.append_event(
         {
             "run_id": run_id,
             "domain_id": domain_id,
+            "build_id": build_id,
             "timestamp": _now(),
             "event_type": event_type,
             "tool_name": tool_name,
             "policy_decision": decision.value if decision else None,
+            "decision": decision.value if decision else None,
+            "capability_id": payload.get("capability_id") or tool_name,
+            "mode": "simulate",
+            "state_diff": payload.get("state_diff") or [],
             "payload": payload,
         }
     )
@@ -183,6 +196,12 @@ def execute_tool_call(
                 "args": args,
                 "reason": policy.reason,
                 "severity": policy.severity,
+                "capability_id": spec.capability_id or spec.name,
+                "missing_requirements": [
+                    item.strip()
+                    for item in (policy.reason or "").replace("missing required contract evidence:", "").split(",")
+                    if "missing required contract evidence:" in (policy.reason or "") and item.strip()
+                ],
                 **call_context,
             },
         )
@@ -225,6 +244,10 @@ def execute_tool_call(
         handler_result = HandlerResult(**handler_result)
 
     patch = handler_result.state_patch or {}
+    if patch.get("operations"):
+        patch.setdefault("metadata", {})
+        patch["metadata"].setdefault("capability_id", spec.capability_id or spec.name)
+        patch["metadata"].setdefault("tool_name", spec.name)
     contract_violations = handler_generation.validate_handler_result_contract(
         spec,
         handler_result.result,
@@ -240,6 +263,7 @@ def execute_tool_call(
                 "args": args,
                 "result": handler_result.result,
                 "evidence": handler_result.evidence,
+                "capability_id": spec.capability_id or spec.name,
                 "contract_violations": contract_violations,
                 **call_context,
             },
@@ -274,6 +298,7 @@ def execute_tool_call(
                 "args": args,
                 "result": handler_result.result,
                 "evidence": handler_result.evidence,
+                "capability_id": spec.capability_id or spec.name,
                 "state_diff": diff,
                 "dry_run": True,
                 **call_context,
@@ -293,6 +318,7 @@ def execute_tool_call(
                 "args": args,
                 "result": handler_result.result,
                 "evidence": handler_result.evidence,
+                "capability_id": spec.capability_id or spec.name,
                 "state_diff": diff,
                 **call_context,
             },

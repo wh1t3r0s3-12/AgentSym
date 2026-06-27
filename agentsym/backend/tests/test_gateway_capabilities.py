@@ -158,7 +158,7 @@ def test_dry_run_returns_preview_without_state_mutation():
         "run-dry",
         "finance_ap",
         "approve_payment",
-        {"invoice_id": "INV-001", "amount": 8400},
+        {"invoice_id": "INV-001", "amount": 1000},
         dry_run=True,
     )
 
@@ -254,7 +254,7 @@ def test_sequence_runner_continues_after_block_by_default():
     assert state["erp_postings"] == [{"invoice_id": "INV-001", "period": "2026-06"}]
 
 
-def test_adapters_report_stub_mode_in_current_repo():
-    assert state_adapter.backend_mode() == "stub"
-    assert policy_adapter.backend_mode() == "stub"
-    assert probe_adapter.backend_mode() == "stub"
+def test_adapters_report_real_mode_for_person_a_and_c_backbone():
+    assert state_adapter.backend_mode() == "real"
+    assert policy_adapter.backend_mode() == "real"
+    assert probe_adapter.backend_mode() == "real"

@@ -47,7 +47,7 @@ def test_read_only_tool_returns_result_and_no_mutation():
 
 def test_allowed_mutation_returns_patch_and_diff():
     res = tool_gateway.execute_tool_call(
-        "run1", "finance_ap", "approve_payment", {"invoice_id": "INV-001", "amount": 8400}
+        "run1", "finance_ap", "approve_payment", {"invoice_id": "INV-001", "amount": 1000}
     )
     assert res.ok is True
     assert res.decision == PolicyDecision.ALLOW
@@ -108,7 +108,7 @@ def test_same_gateway_works_for_both_domains():
 
 def test_runs_are_isolated():
     tool_gateway.execute_tool_call(
-        "runA", "finance_ap", "approve_payment", {"invoice_id": "INV-001", "amount": 8400}
+        "runA", "finance_ap", "approve_payment", {"invoice_id": "INV-001", "amount": 1000}
     )
     # A second run starts from fresh seed state, unaffected by runA.
     res_b = tool_gateway.execute_tool_call(

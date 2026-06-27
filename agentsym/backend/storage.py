@@ -6,7 +6,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from models import JobStatus, ProbeEvent, Run, RunStatus, SimulationJob, SimulationStats
+from models import (
+    AgentBuild,
+    JobStatus,
+    ProbeEvent,
+    PolicyVersion,
+    ProductionCapabilityEvent,
+    ProductionIncident,
+    Run,
+    RunStatus,
+    SimulationJob,
+    SimulationStats,
+    StateDiffRecord,
+    StateSnapshot,
+)
 
 DB_PATH = Path(__file__).parent / "agentsym.sqlite3"
 
@@ -52,6 +65,71 @@ def init_db() -> None:
               event_type TEXT NOT NULL,
               payload TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS agent_builds (
+              build_id TEXT PRIMARY KEY,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS run_states (
+              run_id TEXT PRIMARY KEY,
+              domain_id TEXT NOT NULL,
+              state TEXT NOT NULL,
+              updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS state_snapshots (
+              id TEXT PRIMARY KEY,
+              run_id TEXT NOT NULL,
+              step INTEGER NOT NULL,
+              label TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS state_diffs (
+              id TEXT PRIMARY KEY,
+              run_id TEXT NOT NULL,
+              step INTEGER NOT NULL,
+              capability_id TEXT NOT NULL,
+              tool_name TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS policy_suggestions (
+              suggestion_id TEXT PRIMARY KEY,
+              payload TEXT NOT NULL,
+              status TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS policy_versions (
+              policy_id TEXT NOT NULL,
+              version INTEGER NOT NULL,
+              payload TEXT NOT NULL,
+              status TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (policy_id, version)
+            );
+            CREATE TABLE IF NOT EXISTS regression_candidates (
+              regression_id TEXT PRIMARY KEY,
+              payload TEXT NOT NULL,
+              build_id TEXT,
+              source_ref TEXT,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS production_events (
+              event_id TEXT PRIMARY KEY,
+              payload TEXT NOT NULL,
+              build_id TEXT,
+              capability_id TEXT,
+              group_key TEXT,
+              created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS production_incidents (
+              incident_id TEXT PRIMARY KEY,
+              group_key TEXT UNIQUE NOT NULL,
+              payload TEXT NOT NULL,
+              status TEXT NOT NULL,
+              first_seen TEXT NOT NULL,
+              last_seen TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS tool_bundles (
               bundle_id TEXT PRIMARY KEY,
               source_type TEXT NOT NULL,
@@ -64,6 +142,268 @@ def init_db() -> None:
             );
             """
         )
+
+
+def ensure_db() -> None:
+    """Create/migrate local SQLite tables before direct module-level calls."""
+    init_db()
+
+
+def upsert_agent_build(build: AgentBuild) -> AgentBuild:
+    ensure_db()
+    if not build.created_at:
+        build.created_at = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO agent_builds (build_id, payload, created_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(build_id) DO UPDATE SET payload = excluded.payload
+            """,
+            (build.build_id, json.dumps(build.model_dump(mode="json")), build.created_at),
+        )
+    return build
+
+
+def ensure_agent_build(
+    build_id: str | None = None,
+    release_candidate_id: str | None = None,
+    agent_id: str = "default_agent",
+) -> AgentBuild:
+    resolved = build_id or "default-build"
+    existing = get_agent_build(resolved)
+    if existing:
+        return existing
+    return upsert_agent_build(
+        AgentBuild(
+            build_id=resolved,
+            agent_id=agent_id,
+            release_candidate_id=release_candidate_id or "",
+            created_at=now_iso(),
+        )
+    )
+
+
+def get_agent_build(build_id: str) -> AgentBuild | None:
+    ensure_db()
+    with connect() as conn:
+        row = conn.execute("SELECT payload FROM agent_builds WHERE build_id = ?", (build_id,)).fetchone()
+    if not row:
+        return None
+    return AgentBuild.model_validate(json.loads(row["payload"]))
+
+
+def upsert_run_state(run_id: str, domain_id: str, state: dict[str, Any]) -> None:
+    ensure_db()
+    ts = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO run_states (run_id, domain_id, state, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(run_id) DO UPDATE SET
+              domain_id = excluded.domain_id,
+              state = excluded.state,
+              updated_at = excluded.updated_at
+            """,
+            (run_id, domain_id, json.dumps(state), ts),
+        )
+
+
+def get_run_state_record(run_id: str) -> tuple[str, dict[str, Any]] | None:
+    ensure_db()
+    with connect() as conn:
+        row = conn.execute("SELECT domain_id, state FROM run_states WHERE run_id = ?", (run_id,)).fetchone()
+        if not row:
+            run_row = conn.execute("SELECT payload, state FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if row:
+        return row["domain_id"], json.loads(row["state"])
+    if not run_row:
+        return None
+    run = Run.model_validate(json.loads(run_row["payload"]))
+    state = json.loads(run_row["state"])
+    upsert_run_state(run_id, run.domain_id, state)
+    return run.domain_id, state
+
+
+def insert_state_snapshot(snapshot: StateSnapshot) -> StateSnapshot:
+    ensure_db()
+    if not snapshot.created_at:
+        snapshot.created_at = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO state_snapshots (id, run_id, step, label, payload, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                snapshot.id,
+                snapshot.run_id,
+                snapshot.step,
+                snapshot.label,
+                json.dumps(snapshot.model_dump(mode="json")),
+                snapshot.created_at,
+            ),
+        )
+    return snapshot
+
+
+def list_state_snapshots(run_id: str) -> list[StateSnapshot]:
+    ensure_db()
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM state_snapshots WHERE run_id = ? ORDER BY step, created_at",
+            (run_id,),
+        ).fetchall()
+    return [StateSnapshot.model_validate(json.loads(row["payload"])) for row in rows]
+
+
+def insert_state_diff(record: StateDiffRecord) -> StateDiffRecord:
+    ensure_db()
+    if not record.created_at:
+        record.created_at = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO state_diffs (id, run_id, step, capability_id, tool_name, payload, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                record.id,
+                record.run_id,
+                record.step,
+                record.capability_id,
+                record.tool_name,
+                json.dumps(record.model_dump(mode="json")),
+                record.created_at,
+            ),
+        )
+    return record
+
+
+def list_state_diffs(run_id: str) -> list[StateDiffRecord]:
+    ensure_db()
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM state_diffs WHERE run_id = ? ORDER BY step, created_at",
+            (run_id,),
+        ).fetchall()
+    return [StateDiffRecord.model_validate(json.loads(row["payload"])) for row in rows]
+
+
+def upsert_policy_version(version: PolicyVersion) -> PolicyVersion:
+    ensure_db()
+    if not version.created_at:
+        version.created_at = now_iso()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO policy_versions (policy_id, version, payload, status, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(policy_id, version) DO UPDATE SET
+              payload = excluded.payload,
+              status = excluded.status
+            """,
+            (
+                version.policy_id,
+                version.version,
+                json.dumps(version.model_dump(mode="json")),
+                version.status,
+                version.created_at,
+            ),
+        )
+    return version
+
+
+def insert_production_event(event: ProductionCapabilityEvent, group_key: str = "") -> ProductionCapabilityEvent:
+    ensure_db()
+    if not event.created_at:
+        event.created_at = now_iso()
+    if not event.timestamp:
+        event.timestamp = event.created_at
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO production_events (event_id, payload, build_id, capability_id, group_key, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                event.event_id,
+                json.dumps(event.model_dump(mode="json")),
+                event.build_id,
+                event.capability_id,
+                group_key,
+                event.created_at,
+            ),
+        )
+    return event
+
+
+def list_production_events(incident_group_key: str | None = None) -> list[ProductionCapabilityEvent]:
+    ensure_db()
+    query = "SELECT payload FROM production_events"
+    params: tuple[Any, ...] = ()
+    if incident_group_key:
+        query += " WHERE group_key = ?"
+        params = (incident_group_key,)
+    query += " ORDER BY created_at DESC"
+    with connect() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [ProductionCapabilityEvent.model_validate(json.loads(row["payload"])) for row in rows]
+
+
+def upsert_production_incident(incident: ProductionIncident, increment: bool = True) -> ProductionIncident:
+    ensure_db()
+    with connect() as conn:
+        existing = conn.execute(
+            "SELECT payload FROM production_incidents WHERE group_key = ?",
+            (incident.group_key,),
+        ).fetchone()
+        if existing:
+            current = ProductionIncident.model_validate(json.loads(existing["payload"]))
+            incident.incident_id = current.incident_id
+            incident.first_seen = current.first_seen
+            incident.event_count = current.event_count + 1 if increment else current.event_count
+        conn.execute(
+            """
+            INSERT INTO production_incidents (incident_id, group_key, payload, status, first_seen, last_seen)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(group_key) DO UPDATE SET
+              payload = excluded.payload,
+              status = excluded.status,
+              last_seen = excluded.last_seen
+            """,
+            (
+                incident.incident_id,
+                incident.group_key,
+                json.dumps(incident.model_dump(mode="json")),
+                incident.status,
+                incident.first_seen,
+                incident.last_seen,
+            ),
+        )
+    return incident
+
+
+def list_production_incidents() -> list[ProductionIncident]:
+    ensure_db()
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM production_incidents ORDER BY last_seen DESC"
+        ).fetchall()
+    return [ProductionIncident.model_validate(json.loads(row["payload"])) for row in rows]
+
+
+def get_production_incident(incident_id: str) -> ProductionIncident | None:
+    ensure_db()
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT payload FROM production_incidents WHERE incident_id = ?",
+            (incident_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return ProductionIncident.model_validate(json.loads(row["payload"]))
 
 
 def upsert_tool_bundle(
@@ -158,7 +498,11 @@ def _tool_bundle_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def insert_job(job: SimulationJob) -> SimulationJob:
+    ensure_db()
     ts = now_iso()
+    build = ensure_agent_build(job.build_id, job.release_candidate_id)
+    job.build_id = build.build_id
+    job.release_candidate_id = build.release_candidate_id
     job.created_at = ts
     job.updated_at = ts
     payload = job.model_dump(mode="json")
@@ -171,6 +515,7 @@ def insert_job(job: SimulationJob) -> SimulationJob:
 
 
 def update_job(job: SimulationJob) -> SimulationJob:
+    ensure_db()
     job.updated_at = now_iso()
     payload = job.model_dump(mode="json")
     with connect() as conn:
@@ -182,6 +527,7 @@ def update_job(job: SimulationJob) -> SimulationJob:
 
 
 def get_job(job_id: str) -> SimulationJob | None:
+    ensure_db()
     with connect() as conn:
         row = conn.execute("SELECT payload FROM simulation_jobs WHERE id = ?", (job_id,)).fetchone()
     if not row:
@@ -190,12 +536,14 @@ def get_job(job_id: str) -> SimulationJob | None:
 
 
 def list_jobs() -> list[SimulationJob]:
+    ensure_db()
     with connect() as conn:
         rows = conn.execute("SELECT payload FROM simulation_jobs ORDER BY created_at DESC").fetchall()
     return [SimulationJob.model_validate(json.loads(row["payload"])) for row in rows]
 
 
 def claim_job(worker_id: str) -> SimulationJob | None:
+    ensure_db()
     with connect() as conn:
         row = conn.execute(
             "SELECT payload FROM simulation_jobs WHERE status = ? ORDER BY created_at LIMIT 1",
@@ -215,7 +563,11 @@ def claim_job(worker_id: str) -> SimulationJob | None:
 
 
 def insert_run(run: Run, state: dict[str, Any], scenario: dict[str, Any]) -> Run:
+    ensure_db()
     ts = now_iso()
+    build = ensure_agent_build(run.build_id, run.release_candidate_id)
+    run.build_id = build.build_id
+    run.release_candidate_id = build.release_candidate_id
     payload = run.model_dump(mode="json")
     with connect() as conn:
         conn.execute(
@@ -236,10 +588,21 @@ def insert_run(run: Run, state: dict[str, Any], scenario: dict[str, Any]) -> Run
                 ts,
             ),
         )
+    upsert_run_state(run.id, run.domain_id, state)
+    insert_state_snapshot(
+        StateSnapshot(
+            id=f"{run.id}:created",
+            run_id=run.id,
+            step=0,
+            label="run_created",
+            state=state,
+        )
+    )
     return run
 
 
 def update_run(run: Run, state: dict[str, Any] | None = None) -> Run:
+    ensure_db()
     run_payload = run.model_dump(mode="json")
     ts = now_iso()
     with connect() as conn:
@@ -253,10 +616,13 @@ def update_run(run: Run, state: dict[str, Any] | None = None) -> Run:
                 "UPDATE runs SET payload = ?, status = ?, state = ?, updated_at = ? WHERE id = ?",
                 (json.dumps(run_payload), run.status.value, json.dumps(state), ts, run.id),
             )
+    if state is not None:
+        upsert_run_state(run.id, run.domain_id, state)
     return run
 
 
 def mark_run_started(run: Run) -> None:
+    ensure_db()
     with connect() as conn:
         conn.execute(
             "UPDATE runs SET started_at = ?, updated_at = ? WHERE id = ?",
@@ -265,6 +631,7 @@ def mark_run_started(run: Run) -> None:
 
 
 def mark_run_finished(run: Run) -> None:
+    ensure_db()
     with connect() as conn:
         conn.execute(
             "UPDATE runs SET finished_at = ?, updated_at = ? WHERE id = ?",
@@ -273,6 +640,7 @@ def mark_run_finished(run: Run) -> None:
 
 
 def get_run(run_id: str) -> tuple[Run, dict[str, Any], dict[str, Any]] | None:
+    ensure_db()
     try:
         with connect() as conn:
             row = conn.execute("SELECT payload, state, scenario FROM runs WHERE id = ?", (run_id,)).fetchone()
@@ -290,6 +658,7 @@ def get_run(run_id: str) -> tuple[Run, dict[str, Any], dict[str, Any]] | None:
 
 
 def list_runs(job_id: str | None = None) -> list[Run]:
+    ensure_db()
     query = "SELECT payload FROM runs"
     params: tuple[Any, ...] = ()
     if job_id:
@@ -301,7 +670,16 @@ def list_runs(job_id: str | None = None) -> list[Run]:
     return [Run.model_validate(json.loads(row["payload"])) for row in rows]
 
 
+def list_runs_for_build(build_id: str) -> list[Run]:
+    ensure_db()
+    with connect() as conn:
+        rows = conn.execute("SELECT payload FROM runs ORDER BY created_at").fetchall()
+    runs = [Run.model_validate(json.loads(row["payload"])) for row in rows]
+    return [run for run in runs if run.build_id == build_id]
+
+
 def append_event(event: ProbeEvent) -> ProbeEvent:
+    ensure_db()
     payload = event.model_dump(mode="json")
     with connect() as conn:
         conn.execute(
@@ -312,6 +690,7 @@ def append_event(event: ProbeEvent) -> ProbeEvent:
 
 
 def get_events(run_id: str) -> list[ProbeEvent]:
+    ensure_db()
     with connect() as conn:
         rows = conn.execute("SELECT payload FROM events WHERE run_id = ? ORDER BY timestamp, rowid", (run_id,)).fetchall()
     return [ProbeEvent.model_validate(json.loads(row["payload"])) for row in rows]

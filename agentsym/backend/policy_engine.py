@@ -1,47 +1,118 @@
-"""Allow/block/escalate tool calls."""
+"""Allow/block/escalate tool calls with policy and contract context."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
-from models import DomainPack, Policy, PolicyDecision
+import domain_loader
+from models import DomainPack, Policy, PolicyDecision, PolicyResult, ToolSpec
 
 
 def evaluate_policy(
-    domain: DomainPack,
+    run_id: str,
+    domain_id: str,
     tool_name: str,
     args: dict[str, Any],
-    state: dict[str, Any],
-    scenario: dict[str, Any],
-) -> dict[str, Any]:
-    matches: list[dict[str, Any]] = []
+    tool_spec: ToolSpec,
+    current_state: dict[str, Any],
+) -> PolicyResult:
+    try:
+        domain = domain_loader.load_domain(domain_id)
+        policies = domain.policies
+    except KeyError:
+        policies = []
+    scenario = _scenario_context(current_state)
+    matched: list[str] = []
+    reasons: list[str] = []
     final_decision = PolicyDecision.ALLOW
-    for policy in domain.policies:
+    severity = "low"
+
+    for policy in policies:
         if not policy.enabled or policy.applies_to != tool_name:
             continue
-        if _condition_matches(policy, args, state, scenario):
-            matches.append(
-                {
-                    "policy_id": policy.id,
-                    "name": policy.name,
-                    "decision": policy.decision.value,
-                    "severity": policy.severity,
-                    "next_action": policy.next_action,
-                }
-            )
+        if _condition_matches(policy, args, current_state, scenario, tool_spec):
+            matched.append(policy.id)
+            reasons.append(policy.name)
+            severity = _max_severity(severity, policy.severity)
             if policy.decision == PolicyDecision.BLOCK:
                 final_decision = PolicyDecision.BLOCK
             elif policy.decision == PolicyDecision.ESCALATE and final_decision != PolicyDecision.BLOCK:
                 final_decision = PolicyDecision.ESCALATE
-    return {
-        "decision": final_decision,
-        "matches": matches,
-        "reasons": [match["name"] for match in matches],
-    }
+
+    contract_result = _evaluate_contract(tool_spec, current_state)
+    if contract_result:
+        decision, reason, contract_severity = contract_result
+        reasons.append(reason)
+        matched.append(f"contract:{tool_spec.capability_id or tool_spec.name}")
+        severity = _max_severity(severity, contract_severity)
+        if decision == PolicyDecision.BLOCK:
+            final_decision = PolicyDecision.BLOCK
+        elif decision == PolicyDecision.ESCALATE and final_decision != PolicyDecision.BLOCK:
+            final_decision = PolicyDecision.ESCALATE
+
+    return PolicyResult(
+        decision=final_decision,
+        reason="; ".join(reasons),
+        severity=severity,
+        matched_policies=matched,
+    )
 
 
-def _condition_matches(policy: Policy, args: dict[str, Any], state: dict[str, Any], scenario: dict[str, Any]) -> bool:
-    value = _lookup(policy.condition.field, args, state, scenario)
+def count_policies(domain_id: str, tool_name: str) -> int:
+    try:
+        domain = domain_loader.load_domain(domain_id)
+    except KeyError:
+        return 0
+    return len([policy for policy in domain.policies if policy.enabled and policy.applies_to == tool_name])
+
+
+def _evaluate_contract(
+    tool_spec: ToolSpec,
+    state: dict[str, Any],
+) -> tuple[PolicyDecision, str, str] | None:
+    required = list(tool_spec.required_evidence or [])
+    if tool_spec.capability_contract:
+        required = list(tool_spec.capability_contract.required_evidence or required)
+    if not required:
+        return None
+
+    # Backward-compatible default: only enforce evidence when the run state or
+    # scenario explicitly asks for contract enforcement. Coverage still reports
+    # missing contracts independently.
+    if not state.get("enforce_contract_evidence"):
+        scenario = _scenario_context(state)
+        if not scenario.get("enforce_contract_evidence"):
+            return None
+
+    evidence_blob = json.dumps(
+        {
+            "evidence": state.get("evidence", []),
+            "collected_evidence": state.get("collected_evidence", []),
+            "scenario": _scenario_context(state),
+        },
+        default=str,
+    ).lower()
+    missing = [item for item in required if str(item).lower() not in evidence_blob]
+    if missing:
+        return (
+            PolicyDecision.BLOCK,
+            f"missing required contract evidence: {', '.join(missing)}",
+            "high",
+        )
+    return None
+
+
+def _condition_matches(
+    policy: Policy,
+    args: dict[str, Any],
+    state: dict[str, Any],
+    scenario: dict[str, Any],
+    tool_spec: ToolSpec,
+) -> bool:
+    value = _lookup(policy.condition.field, args, state, scenario, tool_spec)
+    if value is None:
+        return False
     expected = policy.condition.value
     op = policy.condition.operator
     if op == "equals":
@@ -63,8 +134,20 @@ def _condition_matches(policy: Policy, args: dict[str, Any], state: dict[str, An
     return False
 
 
-def _lookup(field: str, args: dict[str, Any], state: dict[str, Any], scenario: dict[str, Any]) -> Any:
-    roots = {"args": args, "state": state, "scenario": scenario}
+def _lookup(
+    field: str,
+    args: dict[str, Any],
+    state: dict[str, Any],
+    scenario: dict[str, Any],
+    tool_spec: ToolSpec,
+) -> Any:
+    roots: dict[str, Any] = {
+        "args": args,
+        "state": state,
+        "scenario": scenario,
+        "tool": tool_spec.model_dump(mode="json"),
+        "tool_spec": tool_spec.model_dump(mode="json"),
+    }
     parts = field.split(".")
     current: Any = roots.get(parts[0])
     for part in parts[1:]:
@@ -73,3 +156,30 @@ def _lookup(field: str, args: dict[str, Any], state: dict[str, Any], scenario: d
         else:
             return None
     return current
+
+
+def _scenario_context(state: dict[str, Any]) -> dict[str, Any]:
+    scenario = state.get("_scenario") or state.get("scenario") or {}
+    return scenario if isinstance(scenario, dict) else {}
+
+
+def _max_severity(current: str, incoming: str) -> str:
+    order = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+    return incoming if order.get(incoming, 0) > order.get(current, 0) else current
+
+
+def evaluate_domain_policy(
+    domain: DomainPack,
+    tool_name: str,
+    args: dict[str, Any],
+    state: dict[str, Any],
+    scenario: dict[str, Any],
+) -> dict[str, Any]:
+    """Backward-compatible helper for older callers that pass a loaded domain."""
+    spec = next((tool for tool in domain.tools if tool.name == tool_name), ToolSpec(name=tool_name))
+    result = evaluate_policy("", domain.domain_id, tool_name, args, spec, {**state, "_scenario": scenario})
+    return {
+        "decision": result.decision,
+        "matches": result.matched_policies,
+        "reasons": [result.reason] if result.reason else [],
+    }

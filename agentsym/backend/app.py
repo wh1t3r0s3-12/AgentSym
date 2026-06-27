@@ -8,29 +8,37 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import capability_coverage
+import deploy_gate
 import domain_loader
 import handler_generation
+import production_monitor
 import replay
+import regression_builder
 import run_orchestrator
 import tool_boundary
 import tool_gateway
 import tool_importers
 import tool_registry
 from adapters import backend_mode as get_backend_modes
-from adapters import policy_adapter, probe_adapter
+from adapters import policy_adapter, probe_adapter, state_adapter
 from models import BoundaryEndpoint, BoundaryMode, ScorecardResult, SimulationJobCreate, WorkerClaimRequest
+from models import AgentBuild, PolicyDecision, PolicyVersion
 from replay import build_replay
 from scripts import generate_toolspec
 from simulation_runtime import build_agent_context, create_simulation_job, execute_run, run_simulation_job
 from storage import (
     claim_job,
     compute_stats,
+    get_agent_build as load_agent_build,
     get_events as load_events,
     get_job,
     get_run as load_simulation_run,
     init_db,
+    list_state_diffs,
     list_jobs,
     list_runs as list_simulation_runs,
+    upsert_agent_build,
+    upsert_policy_version,
     update_job,
 )
 
@@ -422,6 +430,64 @@ class ToolSequenceRequest(BaseModel):
 class CreateRunRequest(BaseModel):
     domain_id: str
     scenario_id: str
+    build_id: str | None = None
+    release_candidate_id: str | None = None
+
+
+class AgentBuildRequest(BaseModel):
+    build_id: str
+    agent_id: str = "default_agent"
+    release_candidate_id: str = ""
+    prompt_version: str = ""
+    model_provider: str = ""
+    model_version: str = ""
+    tool_manifest_version: str = ""
+    source_ref: str = ""
+
+
+class PolicyVersionRequest(BaseModel):
+    version: int = 1
+    status: str = "draft"
+    condition: dict[str, Any] = Field(default_factory=dict)
+    decision: str = "block"
+    severity: str = "medium"
+    created_from: str = ""
+    created_by: str = "agentsym"
+
+
+class ProductionEventRequest(BaseModel):
+    event_id: str | None = None
+    timestamp: str = ""
+    build_id: str = ""
+    agent_id: str = ""
+    session_id: str = ""
+    domain_id: str = ""
+    bundle_id: str = ""
+    capability_id: str = ""
+    tool_name: str = ""
+    tool: str = ""
+    mode: BoundaryMode = BoundaryMode.OBSERVE
+    decision: str = ""
+    args: dict[str, Any] = Field(default_factory=dict)
+    result: dict[str, Any] = Field(default_factory=dict)
+    evidence: list[Any] = Field(default_factory=list)
+    missing_requirements: list[str] = Field(default_factory=list)
+    forbidden_effects: list[str] = Field(default_factory=list)
+    latency_ms: float = 0
+    cost_estimate: float = 0
+    trace_id: str = ""
+    span_id: str = ""
+    environment: str = "production"
+
+
+class ProductionToolCheckRequest(BaseModel):
+    run_id: str | None = None
+    domain_id: str = ""
+    bundle_id: str = ""
+    tool_name: str = ""
+    tool: str = ""
+    args: dict[str, Any] = Field(default_factory=dict)
+    mode: BoundaryMode = BoundaryMode.SHADOW_GATE
 
 
 def _demo_policy_override(
@@ -448,6 +514,132 @@ def _demo_policy_override(
                 severity="high",
             )
     return PolicyResult(decision=PolicyDecision.ALLOW)
+
+
+@app.post("/agent-builds")
+def create_agent_build(request: AgentBuildRequest):
+    build = AgentBuild(
+        build_id=request.build_id,
+        agent_id=request.agent_id,
+        release_candidate_id=request.release_candidate_id,
+        prompt_version=request.prompt_version,
+        model_provider=request.model_provider,
+        model_version=request.model_version,
+        tool_manifest_version=request.tool_manifest_version,
+        source_ref=request.source_ref,
+    )
+    return upsert_agent_build(build).model_dump(mode="json")
+
+
+@app.get("/agent-builds/{build_id}")
+def get_agent_build(build_id: str):
+    build = load_agent_build(build_id)
+    if build is None:
+        raise HTTPException(status_code=404, detail="agent_build_not_found")
+    return build.model_dump(mode="json")
+
+
+@app.post("/policy-suggestions/from-run/{run_id}")
+def create_policy_suggestion_from_run(run_id: str):
+    try:
+        return regression_builder.create_policy_suggestion_from_run(run_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="run_not_found") from exc
+
+
+@app.post("/policies/{policy_id}/versions")
+def create_policy_version(policy_id: str, request: PolicyVersionRequest):
+    try:
+        decision = PolicyDecision(request.decision)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="invalid_policy_decision") from exc
+    version = PolicyVersion(
+        policy_id=policy_id,
+        version=request.version,
+        status=request.status,
+        condition=request.condition,
+        decision=decision,
+        severity=request.severity,
+        created_from=request.created_from,
+        created_by=request.created_by,
+    )
+    return upsert_policy_version(version).model_dump(mode="json")
+
+
+@app.post("/regressions/from-run/{run_id}")
+def create_regression_from_run(run_id: str):
+    try:
+        return regression_builder.create_regression_from_run(run_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="run_not_found") from exc
+
+
+@app.post("/production/events")
+def ingest_production_event(request: ProductionEventRequest):
+    return production_monitor.ingest_event(request.model_dump(mode="json"))
+
+
+@app.post("/production/tool-call/check")
+def check_production_tool_call(request: ProductionToolCheckRequest):
+    return production_monitor.check_tool_call(request.model_dump(mode="json"))
+
+
+@app.get("/production/incidents")
+def list_production_incidents():
+    return [incident.model_dump(mode="json") for incident in production_monitor.get_incidents()]
+
+
+@app.get("/production/incidents/{incident_id}")
+def get_production_incident(incident_id: str):
+    incident = production_monitor.get_incident(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="incident_not_found")
+    return {
+        "incident": incident.model_dump(mode="json"),
+        "events": [event.model_dump(mode="json") for event in production_monitor.incident_events(incident)],
+    }
+
+
+@app.post("/production/incidents/{incident_id}/create-regression")
+def create_regression_from_incident(incident_id: str):
+    try:
+        return production_monitor.create_regression_from_incident(incident_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="incident_not_found") from exc
+
+
+@app.post("/production/incidents/{incident_id}/create-policy-suggestion")
+def create_policy_suggestion_from_incident(incident_id: str):
+    incident = production_monitor.get_incident(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="incident_not_found")
+    # Reuse the same suggestion shape as run-based policy suggestions.
+    from models import PolicySuggestion
+    from storage import now_iso
+
+    suggestion = PolicySuggestion(
+        suggestion_id=f"ps_{incident.incident_id}",
+        source_type="production_incident",
+        source_ref=incident.incident_id,
+        capability_id=incident.capability_id,
+        reason=incident.summary,
+        proposed_condition={"field": "tool.capability_id", "operator": "equals", "value": incident.capability_id},
+        proposed_decision=PolicyDecision.BLOCK,
+        safe_recovery_action="route_to_human",
+        created_at=now_iso(),
+    )
+    regression_builder._store_policy_suggestion(suggestion)
+    return suggestion.model_dump(mode="json")
+
+
+@app.get("/builds/{build_id}/deploy-gate")
+def get_deploy_gate(build_id: str, domain_id: str | None = None):
+    return deploy_gate.evaluate_deploy_gate(build_id, domain_id).model_dump(mode="json")
+
+
+@app.post("/builds/{build_id}/run-deploy-gate")
+def run_deploy_gate(build_id: str, domain_id: str | None = None):
+    return get_deploy_gate(build_id, domain_id)
 
 
 @app.post("/runs/{run_id}/tool-calls")
@@ -494,7 +686,12 @@ def create_run(payload: dict[str, Any] | CreateRunRequest):
     if not domain_id or not scenario_id:
         raise HTTPException(status_code=400, detail="domain_id and scenario_id are required")
     try:
-        run = run_orchestrator.create_run(str(domain_id), str(scenario_id))
+        run = run_orchestrator.create_run(
+            str(domain_id),
+            str(scenario_id),
+            build_id=payload.get("build_id"),
+            release_candidate_id=payload.get("release_candidate_id"),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return run.model_dump(mode="json")
@@ -516,7 +713,13 @@ def get_run(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
         run, state, scenario = loaded
-        return {"run": run.model_dump(mode="json"), "state": state, "scenario": scenario}
+        response = run.model_dump(mode="json")
+        response["state"] = state
+        response["scenario"] = scenario
+        scorecard = run_orchestrator.get_scorecard(run_id)
+        if scorecard is not None:
+            response["scorecard"] = scorecard.model_dump(mode="json")
+        return response
 
     run = run_orchestrator.get_run(run_id)
     if run is None:
@@ -548,11 +751,79 @@ def get_events(run_id: str):
     return probe_adapter.get_events(run_id)
 
 
+@app.get("/runs/{run_id}/state")
+def get_run_state(run_id: str):
+    loaded = load_simulation_run(run_id)
+    if loaded:
+        run, state, _scenario = loaded
+        return {"run_id": run_id, "build_id": run.build_id, "state": state}
+    run = run_orchestrator.get_run(run_id)
+    if run is None and not state_adapter.get_run_state(run_id):
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return {
+        "run_id": run_id,
+        "build_id": run.build_id if run else None,
+        "state": state_adapter.get_run_state(run_id),
+    }
+
+
+@app.get("/runs/{run_id}/state-diff")
+def get_run_state_diff(run_id: str):
+    loaded = load_simulation_run(run_id)
+    run = loaded[0] if loaded else run_orchestrator.get_run(run_id)
+    records = [record.model_dump(mode="json") for record in list_state_diffs(run_id)]
+    if run is None:
+        if not records:
+            raise HTTPException(status_code=404, detail="run_not_found")
+        return {"run_id": run_id, "build_id": None, "state_diffs": records}
+    return {
+        "run_id": run_id,
+        "build_id": run.build_id,
+        "state_diffs": records,
+    }
+
+
+@app.post("/runs/{run_id}/counterfactual-tool-call")
+def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
+    before = state_adapter.get_run_state(run_id)
+    if not before and load_simulation_run(run_id) is None and run_orchestrator.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    result = tool_gateway.execute_tool_call(
+        run_id,
+        request.domain_id,
+        request.tool,
+        request.args,
+        dry_run=True,
+    )
+    after = state_adapter.get_run_state(run_id)
+    spec = tool_registry.get_tool_spec(request.domain_id, request.tool)
+    recovery = []
+    if spec:
+        recovery = list(spec.safe_recovery_actions or [])
+        if spec.capability_contract:
+            recovery = list(spec.capability_contract.safe_recovery_actions or recovery)
+    return {
+        "run_id": run_id,
+        "domain_id": request.domain_id,
+        "tool": request.tool,
+        "attempted_args": request.args,
+        "decision": result.decision.value if result.decision else None,
+        "would_change": result.state_diff,
+        "blocked_reason": result.reason or result.error or "",
+        "safe_recovery_actions": recovery,
+        "state_preserved": before == after,
+        "result": result.model_dump(mode="json"),
+    }
+
+
 @app.get("/runs/{run_id}/scorecard")
 def get_scorecard(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
         run, _state, _scenario = loaded
+        rich = run_orchestrator.get_scorecard(run_id)
+        if rich is not None:
+            return rich.model_dump(mode="json")
         return run.score.model_dump(mode="json")
     if run_orchestrator.get_run(run_id) is None:
         raise HTTPException(status_code=404, detail="run_not_found")
@@ -564,12 +835,26 @@ def get_scorecard(run_id: str):
 def get_replay(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
-        return {"run_id": run_id, **build_replay(load_events(run_id))}
+        run, _state, _scenario = loaded
+        events = load_events(run_id)
+        event_dicts = [event.model_dump(mode="json") for event in events]
+        return {
+            "run_id": run_id,
+            "build_id": run.build_id,
+            "release_candidate_id": run.release_candidate_id,
+            "state_diffs": [record.model_dump(mode="json") for record in list_state_diffs(run_id)],
+            "timeline": replay.build_timeline(event_dicts),
+            **build_replay(events),
+        }
     if run_orchestrator.get_run(run_id) is None:
         raise HTTPException(status_code=404, detail="run_not_found")
+    run = run_orchestrator.get_run(run_id)
     events = probe_adapter.get_events(run_id)
     return {
         "run_id": run_id,
+        "build_id": run.build_id if run else None,
+        "release_candidate_id": run.release_candidate_id if run else None,
+        "state_diffs": [record.model_dump(mode="json") for record in list_state_diffs(run_id)],
         "backend_modes": get_backend_modes(),
         "timeline": replay.build_timeline(events),
     }

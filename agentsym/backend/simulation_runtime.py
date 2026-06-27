@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import httpx
 
+from adapters._fake_seed import get_fake_seed
 from domain_loader import get_scenario, load_domain, load_seed_state
 from models import AgentStepRequest, EventType, JobStatus, Run, RunStatus, SimulationJob, SimulationJobCreate
 from probe import record_event
@@ -36,6 +37,8 @@ def create_simulation_job(payload: SimulationJobCreate) -> SimulationJob:
     job = SimulationJob(
         id=str(uuid4()),
         domain_id=payload.domain_id,
+        build_id=payload.build_id,
+        release_candidate_id=payload.release_candidate_id,
         scenario_ids=scenario_ids,
         run_count=payload.run_count,
         agent_endpoint=payload.agent_endpoint,
@@ -62,10 +65,12 @@ def prepare_job_runs(job: SimulationJob) -> list[Run]:
         for _ in range(job.run_count):
             variant_kind = choose_variant_kind(job, run_index)
             scenario = build_variant(template, variant_kind, run_index)
-            state = load_seed_state(job.domain_id, scenario.initial_state_refs)
+            state = load_seed_state(job.domain_id, scenario.initial_state_refs) or get_fake_seed(job.domain_id)
             run = Run(
                 id=str(uuid4()),
                 job_id=job.id,
+                build_id=job.build_id,
+                release_candidate_id=job.release_candidate_id,
                 run_index=run_index,
                 random_seed=run_index,
                 domain_id=job.domain_id,
