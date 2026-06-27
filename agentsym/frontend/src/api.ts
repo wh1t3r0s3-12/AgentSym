@@ -322,9 +322,9 @@ export async function fetchReplay(runId: string): Promise<ReplayResponse> {
 
 export async function createSimulationJob(input: {
   domain_id: string;
-  scenario_ids: string[];
+  scenario_ids?: string[];
   run_count: number;
-  injection_mix: Record<string, number>;
+  injection_mix?: Record<string, number>;
   agent_endpoint?: string | null;
 }): Promise<SimulationJob> {
   return request<SimulationJob>("/simulation-jobs", {

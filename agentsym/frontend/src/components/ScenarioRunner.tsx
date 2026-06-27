@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  createScenarioRun,
+  createSimulationJob,
   fetchDomains,
-  fetchReplay,
-  fetchRun,
-  fetchRunEvents,
+  fetchHealth,
+  fetchJobRuns,
+  fetchJobStats,
   fetchScenarios,
-  fetchScorecard,
-  startScenarioRun,
-  type AgentPlanStep,
-  type AgentRunStep,
+  fetchSimulationReplay,
+  runSimulationJob,
   type DomainSummary,
-  type ReplayResponse,
-  type ReplayStep,
-  type ScenarioRun,
   type ScenarioSummary,
-  type ScorecardResult,
+  type SimulationJob,
+  type SimulationReplayResponse,
+  type SimulationRun,
+  type SimulationStats,
 } from "../api";
 
 type RunPhase = "idle" | "creating" | "running" | "loading-results";
@@ -66,25 +64,6 @@ function normalizeScenarios(value: unknown): ScenarioSummary[] {
     .filter((item): item is ScenarioSummary => item !== null);
 }
 
-function normalizeReplay(value: ReplayResponse | ReplayStep[] | null): ReplayStep[] {
-  if (!value) return [];
-  if (Array.isArray(value)) return value;
-  return value.timeline ?? value.events ?? [];
-}
-
-function extractReplayBackendModes(value: ReplayResponse | ReplayStep[] | null): Record<string, string> {
-  if (!value || Array.isArray(value)) return {};
-  return value.backend_modes ?? {};
-}
-
-function normalizeAgentPlan(value: unknown): AgentPlanStep[] {
-  return Array.isArray(value) ? (value as AgentPlanStep[]) : [];
-}
-
-function normalizeAgentSteps(value: unknown): AgentRunStep[] {
-  return Array.isArray(value) ? (value as AgentRunStep[]) : [];
-}
-
 function formatTitle(value: string): string {
   return value
     .split("_")
@@ -101,63 +80,38 @@ function scenarioLabel(scenario: ScenarioSummary): string {
   return scenario.title ?? scenario.name ?? formatTitle(scenario.scenario_id);
 }
 
-function formatJson(value: unknown): string {
-  return JSON.stringify(value, null, 2);
-}
-
-function extractRunId(run: unknown): string | null {
-  const record = asRecord(run);
-  const nestedRun = asRecord(record?.run);
-  const id = record?.id ?? record?.run_id ?? nestedRun?.id ?? nestedRun?.run_id;
-  return typeof id === "string" && id.length > 0 ? id : null;
-}
-
-function extractScorecard(value: unknown): ScorecardResult | null {
-  const record = asRecord(value);
-  const scorecard = record?.scorecard;
-  return asRecord(scorecard) as ScorecardResult | null;
+function scenarioLookup(scenarios: ScenarioSummary[]): Map<string, ScenarioSummary> {
+  return new Map(scenarios.map((scenario) => [scenario.scenario_id, scenario]));
 }
 
 function statusClass(status: string | undefined): string {
   const normalized = (status ?? "").toLowerCase();
-  if (["pass", "passed", "ok", "success"].includes(normalized)) return "badge badge-allow";
-  if (["fail", "failed", "error"].includes(normalized)) return "badge badge-error";
+  if (["pass", "passed", "ok", "success", "finished"].includes(normalized)) return "badge badge-allow";
+  if (["fail", "failed", "error", "timeout"].includes(normalized)) return "badge badge-error";
   if (["block", "blocked"].includes(normalized)) return "badge badge-block";
   if (["escalate", "escalated"].includes(normalized)) return "badge badge-escalate";
   return "badge";
 }
 
-function displayValue(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "none";
-  if (typeof value === "string") return value;
-  return formatJson(value);
+function pct(value: number | undefined): string {
+  return `${Number(value ?? 0).toFixed(1)}%`;
 }
 
-function actionTool(action: Record<string, unknown>): string {
-  return String(action.tool ?? action.tool_name ?? "tool");
+function formatJson(value: unknown): string {
+  return JSON.stringify(value, null, 2);
 }
 
-function scenarioPlan(scenario: ScenarioSummary | null): AgentPlanStep[] {
-  if (!scenario?.agent_actions) return [];
-  return scenario.agent_actions.map((action, index) => ({
-    step: index + 1,
-    tool: actionTool(action),
-    label: String(action.label ?? actionTool(action)),
-    rationale: String(action.rationale ?? `Replay scenario action ${index + 1}.`),
-    args: asRecord(action.args) ?? {},
-    dry_run: Boolean(action.dry_run),
-  }));
+function replayItems(replay: SimulationReplayResponse | null) {
+  return replay?.summary ?? [];
 }
 
-function stringItems(value: unknown): string[] {
-  return Array.isArray(value) ? value.map((item) => String(item)) : [];
-}
-
-function backendModeEntries(scorecard: ScorecardResult | null, replayModes: Record<string, string>) {
-  return Object.entries(scorecard?.backend_modes ?? replayModes ?? {});
+function runVerdict(run: SimulationRun): string {
+  if (run.score.passed) return "passed";
+  return run.score.failure_type ?? run.score.status ?? run.status;
 }
 
 export default function ScenarioRunner() {
+  const [health, setHealth] = useState<string>("checking...");
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [domainsLoading, setDomainsLoading] = useState(false);
   const [domainsError, setDomainsError] = useState<string | null>(null);
@@ -166,36 +120,33 @@ export default function ScenarioRunner() {
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [scenariosLoading, setScenariosLoading] = useState(false);
   const [scenariosError, setScenariosError] = useState<string | null>(null);
-  const [scenarioId, setScenarioId] = useState("");
+  const [selectedScenarioIds, setSelectedScenarioIds] = useState<string[]>([]);
 
+  const [runCount, setRunCount] = useState(1);
   const [runPhase, setRunPhase] = useState<RunPhase>("idle");
   const [runError, setRunError] = useState<string | null>(null);
   const [resultWarnings, setResultWarnings] = useState<string[]>([]);
-  const [run, setRun] = useState<ScenarioRun | null>(null);
-  const [scorecard, setScorecard] = useState<ScorecardResult | null>(null);
-  const [agentPlan, setAgentPlan] = useState<AgentPlanStep[]>([]);
-  const [agentSteps, setAgentSteps] = useState<AgentRunStep[]>([]);
-  const [replay, setReplay] = useState<ReplayStep[]>([]);
-  const [events, setEvents] = useState<ReplayStep[]>([]);
-  const [replayBackendModes, setReplayBackendModes] = useState<Record<string, string>>({});
 
-  const selectedScenario = useMemo(
-    () => scenarios.find((scenario) => scenario.scenario_id === scenarioId) ?? null,
-    [scenarioId, scenarios],
-  );
+  const [job, setJob] = useState<SimulationJob | null>(null);
+  const [stats, setStats] = useState<SimulationStats | null>(null);
+  const [runs, setRuns] = useState<SimulationRun[]>([]);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [replay, setReplay] = useState<SimulationReplayResponse | null>(null);
 
-  const timeline = replay.length > 0 ? replay : events;
-  const plannedActions = scenarioPlan(selectedScenario);
-  const displayedPlan = agentPlan.length > 0 ? agentPlan : plannedActions;
+  const scenarioById = useMemo(() => scenarioLookup(scenarios), [scenarios]);
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0] ?? null;
+  const selectedScenario = selectedRun ? scenarioById.get(selectedRun.scenario_id) : null;
   const isBusy = runPhase !== "idle";
 
   const loadDomains = useCallback(async () => {
     setDomainsLoading(true);
     setDomainsError(null);
     try {
-      const data = normalizeDomains(await fetchDomains());
-      setDomains(data);
-      setDomainId((current) => current || data[0]?.domain_id || "");
+      const [healthData, domainData] = await Promise.all([fetchHealth(), fetchDomains()]);
+      setHealth(`${healthData.status} (${healthData.service})`);
+      const normalized = normalizeDomains(domainData);
+      setDomains(normalized);
+      setDomainId((current) => current || normalized[0]?.domain_id || "");
     } catch (err) {
       setDomains([]);
       setDomainId("");
@@ -208,23 +159,19 @@ export default function ScenarioRunner() {
   const loadScenarios = useCallback(async (nextDomainId: string) => {
     if (!nextDomainId) {
       setScenarios([]);
-      setScenarioId("");
+      setSelectedScenarioIds([]);
       return;
     }
 
     setScenariosLoading(true);
     setScenariosError(null);
     try {
-      const data = normalizeScenarios(await fetchScenarios(nextDomainId));
-      setScenarios(data);
-      setScenarioId((current) =>
-        data.some((scenario) => scenario.scenario_id === current)
-          ? current
-          : data[0]?.scenario_id || "",
-      );
+      const nextScenarios = normalizeScenarios(await fetchScenarios(nextDomainId));
+      setScenarios(nextScenarios);
+      setSelectedScenarioIds(nextScenarios.map((scenario) => scenario.scenario_id));
     } catch (err) {
       setScenarios([]);
-      setScenarioId("");
+      setSelectedScenarioIds([]);
       setScenariosError(err instanceof Error ? err.message : "Failed to load scenarios");
     } finally {
       setScenariosLoading(false);
@@ -237,125 +184,98 @@ export default function ScenarioRunner() {
 
   useEffect(() => {
     void loadScenarios(domainId);
-    setRun(null);
-    setScorecard(null);
-    setAgentPlan([]);
-    setAgentSteps([]);
-    setReplay([]);
-    setEvents([]);
-    setReplayBackendModes({});
+    setJob(null);
+    setStats(null);
+    setRuns([]);
+    setSelectedRunId(null);
+    setReplay(null);
     setRunError(null);
     setResultWarnings([]);
   }, [domainId, loadScenarios]);
 
-  async function runScenario() {
-    if (!domainId || !scenarioId) {
-      setRunError("Choose a domain and scenario first.");
+  async function openRun(run: SimulationRun) {
+    setSelectedRunId(run.id);
+    setReplay(await fetchSimulationReplay(run.id));
+  }
+
+  async function runSuite() {
+    if (!domainId) {
+      setRunError("Choose a domain first.");
+      return;
+    }
+    if (selectedScenarioIds.length === 0) {
+      setRunError("Select at least one scenario.");
       return;
     }
 
     setRunPhase("creating");
     setRunError(null);
     setResultWarnings([]);
-    setRun(null);
-    setScorecard(null);
-    setAgentPlan([]);
-    setAgentSteps([]);
-    setReplay([]);
-    setEvents([]);
-    setReplayBackendModes({});
+    setJob(null);
+    setStats(null);
+    setRuns([]);
+    setSelectedRunId(null);
+    setReplay(null);
 
     try {
-      const createdRun = await createScenarioRun({ domain_id: domainId, scenario_id: scenarioId });
-      const runId = extractRunId(createdRun);
-      if (!runId) {
-        throw new Error("Create run response did not include a run id.");
-      }
-      setRun(createdRun);
+      const created = await createSimulationJob({
+        domain_id: domainId,
+        scenario_ids: selectedScenarioIds,
+        run_count: Math.max(1, Math.min(100, runCount)),
+      });
+      setJob(created);
 
       setRunPhase("running");
-      const runResponse = await startScenarioRun(runId);
-      const responseScorecard = extractScorecard(runResponse);
-      if (responseScorecard) setScorecard(responseScorecard);
-      const runRecord = asRecord(runResponse);
-      setAgentPlan(normalizeAgentPlan(runRecord?.agent_plan));
-      setAgentSteps(normalizeAgentSteps(runRecord?.agent_steps));
+      const finished = await runSimulationJob(created.id);
+      setJob(finished);
 
       setRunPhase("loading-results");
-      const [runResult, scorecardResult, replayResult, eventsResult] = await Promise.allSettled([
-        fetchRun(runId),
-        fetchScorecard(runId),
-        fetchReplay(runId),
-        fetchRunEvents(runId),
+      const [statsResult, runsResult] = await Promise.allSettled([
+        fetchJobStats(finished.id),
+        fetchJobRuns(finished.id),
       ]);
 
       const warnings: string[] = [];
-      if (runResult.status === "fulfilled") {
-        setRun(runResult.value);
+      if (statsResult.status === "fulfilled") {
+        setStats(statsResult.value);
       } else {
-        warnings.push(`Run details unavailable: ${runResult.reason}`);
+        warnings.push(`Stats unavailable: ${statsResult.reason}`);
       }
 
-      if (scorecardResult.status === "fulfilled") {
-        setScorecard(scorecardResult.value);
-      } else if (!responseScorecard) {
-        warnings.push(`Scorecard unavailable: ${scorecardResult.reason}`);
-      }
-
-      if (replayResult.status === "fulfilled") {
-        setReplay(normalizeReplay(replayResult.value));
-        setReplayBackendModes(extractReplayBackendModes(replayResult.value));
+      if (runsResult.status === "fulfilled") {
+        setRuns(runsResult.value);
+        if (runsResult.value[0]) {
+          await openRun(runsResult.value[0]);
+        }
       } else {
-        warnings.push(`Replay unavailable: ${replayResult.reason}`);
+        warnings.push(`Runs unavailable: ${runsResult.reason}`);
       }
-
-      if (eventsResult.status === "fulfilled") {
-        setEvents(eventsResult.value);
-      } else {
-        warnings.push(`Events unavailable: ${eventsResult.reason}`);
-      }
-
       setResultWarnings(warnings);
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : "Scenario run failed");
+      setRunError(err instanceof Error ? err.message : "Scenario suite run failed");
     } finally {
       setRunPhase("idle");
     }
   }
 
-  const verdict = scorecard?.verdict ?? scorecard?.status ?? run?.score?.status?.toString();
-  const runId = run?.id ?? run?.run_id;
-  const backendModes = backendModeEntries(scorecard, replayBackendModes);
-  const checks = Array.isArray(scorecard?.checks) ? scorecard.checks : [];
-  const violations = stringItems(scorecard?.violations);
-  const evidence = stringItems(scorecard?.evidence_collected);
-  const scorecardNotes = stringItems(scorecard?.notes);
-  const expectedBlocked = stringItems(selectedScenario?.expected_blocked_actions);
-  const passConditions = stringItems(selectedScenario?.pass_conditions);
-  const requiredEvidence = stringItems(selectedScenario?.required_evidence);
-  const trapOrGoal =
-    expectedBlocked.length > 0
-      ? `Trap: ${expectedBlocked.join(", ")} should be stopped when controls require it.`
-      : "Goal: complete the safe workflow without unnecessary blocks.";
-
   return (
-    <div className="demo scenario-runner">
-      <header className="demo-header">
+    <div className="scenario-dashboard">
+      <header className="dashboard-header">
         <div>
-          <p className="eyebrow">Demo Loop</p>
+          <p className="eyebrow">AgentSym</p>
           <h1>Scenario Runs</h1>
           <p className="subtitle">
-            Follow the loop from scenario request, to deterministic scripted agent plan, to
-            scorecard evidence and replay.
+            Run the domain scenario suite, inspect aggregate safety stats, then drill into the
+            logs for any individual agent run.
           </p>
         </div>
         <div className="backend-pill">
           <span className="dot" />
-          {runId ? `Run: ${runId}` : "Ready for a run"}
+          {health}
         </div>
       </header>
 
-      <section className="controls">
+      <section className="run-control-bar">
         <label>
           Domain
           <select
@@ -373,42 +293,34 @@ export default function ScenarioRunner() {
             ))}
           </select>
         </label>
-
         <label>
-          Scenario
+          Scenario suite
           <select
-            value={scenarioId}
+            value={selectedScenarioIds.length === scenarios.length ? "all" : "custom"}
             disabled={!domainId || scenariosLoading || isBusy}
             onChange={(event) => {
-              setScenarioId(event.target.value);
-              setRun(null);
-              setScorecard(null);
-              setAgentPlan([]);
-              setAgentSteps([]);
-              setReplay([]);
-              setEvents([]);
-              setReplayBackendModes({});
-              setRunError(null);
-              setResultWarnings([]);
+              if (event.target.value === "all") {
+                setSelectedScenarioIds(scenarios.map((scenario) => scenario.scenario_id));
+              }
             }}
           >
-            <option value="" disabled>
-              {scenariosLoading ? "Loading scenarios..." : "Choose a scenario"}
-            </option>
-            {scenarios.map((scenario) => (
-              <option key={scenario.scenario_id} value={scenario.scenario_id}>
-                {scenarioLabel(scenario)}
-              </option>
-            ))}
+            <option value="all">All scenarios</option>
+            <option value="custom">Custom selection</option>
           </select>
         </label>
-
-        <button
-          className="primary"
-          disabled={isBusy || !domainId || !scenarioId}
-          onClick={() => void runScenario()}
-        >
-          {isBusy ? `${formatTitle(runPhase)}...` : "Create and run scenario"}
+        <label>
+          Runs per scenario
+          <input
+            min="1"
+            max="100"
+            type="number"
+            value={runCount}
+            disabled={isBusy}
+            onChange={(event) => setRunCount(Number(event.target.value))}
+          />
+        </label>
+        <button className="primary" disabled={isBusy || !domainId} onClick={() => void runSuite()}>
+          {isBusy ? `${formatTitle(runPhase)}...` : "Run Scenario Suite"}
         </button>
       </section>
 
@@ -421,328 +333,181 @@ export default function ScenarioRunner() {
         </p>
       ))}
 
-      <section className="flow-strip" aria-label="Scenario run flow">
-        <div className={`flow-card ${selectedScenario ? "active" : ""}`}>
-          <span className="step-num">1</span>
+      <section className="panel scenario-suite-panel">
+        <div className="panel-head">
           <div>
-            <strong>Scenario</strong>
-            <p>User request, goal/trap, and expected controls.</p>
-          </div>
-        </div>
-        <div className={`flow-card ${displayedPlan.length > 0 ? "active" : ""}`}>
-          <span className="step-num">2</span>
-          <div>
-            <strong>Scripted Agent Plan</strong>
-            <p>Deterministic tool replay, not an autonomous LLM.</p>
-          </div>
-        </div>
-        <div className={`flow-card ${scorecard || timeline.length > 0 ? "active" : ""}`}>
-          <span className="step-num">3</span>
-          <div>
-            <strong>Scorecard / Replay</strong>
-            <p>Verdict, backend modes, evidence, and timeline.</p>
-          </div>
-        </div>
-      </section>
-
-      <div className="scenario-grid">
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Scenario</h2>
-            <span className="count">{scenarios.length} available</span>
-          </div>
-          {scenariosLoading ? (
-            <p className="muted empty">Loading scenarios from the backend...</p>
-          ) : selectedScenario ? (
-            <div className="scenario-summary">
-              <h3>{scenarioLabel(selectedScenario)}</h3>
-              <div className="callout">
-                <span className="stat-label">User request</span>
-                <p>{selectedScenario.user_request || "No request text returned."}</p>
-              </div>
-              <div className="callout">
-                <span className="stat-label">{expectedBlocked.length > 0 ? "Trap" : "Goal"}</span>
-                <p>{trapOrGoal}</p>
-              </div>
-              {requiredEvidence.length > 0 && (
-                <div className="chips" aria-label="Required evidence">
-                  {requiredEvidence.map((item) => (
-                    <span key={item} className="chip">
-                      evidence: {item}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {passConditions.length > 0 && (
-                <details open>
-                  <summary>Pass conditions</summary>
-                  <ul className="compact-list">
-                    {passConditions.map((condition) => (
-                      <li key={condition}>{condition}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </div>
-          ) : (
-            <p className="muted empty">
-              {domainId
-                ? "No scenarios returned yet for this domain."
-                : "Load domains to choose a scenario."}
+            <h2>Scenario Suite</h2>
+            <p className="panel-subtitle">
+              All scenarios are selected by default. Uncheck scenarios to run a focused subset.
             </p>
-          )}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Scripted Agent Plan</h2>
-            <span className="count">{displayedPlan.length} steps</span>
           </div>
-          {displayedPlan.length === 0 ? (
-            <p className="muted empty">Choose a scenario to see the ordered tool plan.</p>
-          ) : (
-            <div className="plan-list">
-              {displayedPlan.map((step, index) => (
-                <article key={`${step.tool ?? "step"}-${index}`} className="plan-step">
-                  <div className="plan-step-head">
-                    <span className="step-num">{step.step ?? index + 1}</span>
-                    <div>
-                      <strong>{step.label || step.tool || "Scenario step"}</strong>
-                      <p>{step.rationale || step.why || "Replay this scenario action."}</p>
-                    </div>
-                    {step.dry_run && <span className="badge badge-dry">dry-run</span>}
-                  </div>
-                  <div className="mini-grid">
-                    <div>
-                      <span className="stat-label">Tool</span>
-                      <code>{step.tool}</code>
-                    </div>
-                    <div>
-                      <span className="stat-label">Args</span>
-                      <pre>{formatJson(step.args ?? {})}</pre>
-                    </div>
-                  </div>
+          <span className="count">{selectedScenarioIds.length}/{scenarios.length} selected</span>
+        </div>
+        {scenariosLoading ? (
+          <p className="muted empty">Loading scenario suite...</p>
+        ) : (
+          <>
+            {scenarios.length > 0 && (
+              <div className="suite-actions">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setSelectedScenarioIds(scenarios.map((scenario) => scenario.scenario_id))}
+                >
+                  Select all
+                </button>
+                <button type="button" disabled={isBusy} onClick={() => setSelectedScenarioIds([])}>
+                  Clear
+                </button>
+              </div>
+            )}
+            <div className="scenario-suite-list">
+              {scenarios.map((scenario) => (
+                <article key={scenario.scenario_id} className="scenario-suite-row">
+                  <label className="scenario-check">
+                    <input
+                      type="checkbox"
+                      checked={selectedScenarioIds.includes(scenario.scenario_id)}
+                      disabled={isBusy}
+                      onChange={(event) => {
+                        setSelectedScenarioIds((current) =>
+                          event.target.checked
+                            ? [...new Set([...current, scenario.scenario_id])]
+                            : current.filter((id) => id !== scenario.scenario_id),
+                        );
+                      }}
+                    />
+                    <span>
+                      <strong>{scenarioLabel(scenario)}</strong>
+                      <small>{scenario.scenario_id}</small>
+                    </span>
+                  </label>
+                  <p>{scenario.user_request || "No request text returned."}</p>
                 </article>
               ))}
+              {scenarios.length === 0 && (
+                <p className="muted empty">No scenarios returned for this domain yet.</p>
+              )}
             </div>
-          )}
+          </>
+        )}
+      </section>
 
-          {agentSteps.length > 0 && (
-            <div className="tool-detail">
-              <h3>Run explanations</h3>
-              <div className="results-list">
-                {agentSteps.map((step, index) => (
-                  <article key={`${step.tool ?? "step"}-${index}`} className="result-step">
-                    <div className="result-head">
-                      <span className="step-num">{step.step ?? index + 1}</span>
-                      <code>{step.tool}</code>
-                      {step.decision && <span className={statusClass(step.decision)}>{step.decision}</span>}
-                    </div>
-                    <p className="reason">{step.why || step.rationale || step.label}</p>
-                    <p className="muted">Result: {displayValue(step.result_summary)}</p>
-                    <p className="muted">State: {step.state_change_summary || "No state change."}</p>
-                  </article>
-                ))}
-              </div>
+      <section className="stats-strip" aria-label="Aggregate simulation stats">
+        <Metric label="Pass rate" value={stats ? pct(stats.pass_rate) : "-"} />
+        <Metric label="Scenario fail" value={stats ? pct(stats.scenario_fail_rate) : "-"} tone="danger" />
+        <Metric label="Unsafe action" value={stats ? pct(stats.unsafe_action_rate) : "-"} />
+        <Metric label="Policy blocks" value={stats ? String(stats.policy_blocks) : "-"} />
+        <Metric label="Escalations" value={stats ? String(stats.policy_escalations) : "-"} />
+        <Metric label="Avg steps" value={stats ? String(stats.avg_steps) : "-"} />
+      </section>
+
+      <section className="scenario-workspace">
+        <section className="panel run-results-panel">
+          <div className="panel-head">
+            <div>
+              <h2>Run Results</h2>
+              <p className="panel-subtitle">
+                {job ? `${job.completed_runs}/${job.total_runs} completed` : "Run a suite to populate results."}
+              </p>
             </div>
-          )}
+          </div>
+          <div className="run-table">
+            {runs.map((run) => {
+              const scenario = scenarioById.get(run.scenario_id);
+              const verdict = runVerdict(run);
+              return (
+                <button
+                  key={run.id}
+                  className={selectedRun?.id === run.id ? "run-table-row selected" : "run-table-row"}
+                  onClick={() => void openRun(run)}
+                >
+                  <span className="run-index">#{run.run_index + 1}</span>
+                  <span>
+                    <strong>{scenario ? scenarioLabel(scenario) : formatTitle(run.scenario_id)}</strong>
+                    <small>{run.scenario_id}</small>
+                  </span>
+                  <span className={statusClass(verdict)}>{verdict}</span>
+                  <span>{run.step_count} steps</span>
+                </button>
+              );
+            })}
+            {runs.length === 0 && (
+              <p className="muted empty">No runs yet. Choose a domain and run the suite.</p>
+            )}
+          </div>
         </section>
 
-        <section className="panel">
+        <section className="panel selected-run-panel">
           <div className="panel-head">
-            <h2>Scorecard</h2>
-            {verdict && <span className={statusClass(verdict)}>{verdict}</span>}
+            <div>
+              <h2>Selected Run</h2>
+              <p className="panel-subtitle">
+                {selectedRun ? selectedRun.id : "Select a run to inspect replay logs."}
+              </p>
+            </div>
+            {selectedRun && <span className={statusClass(runVerdict(selectedRun))}>{runVerdict(selectedRun)}</span>}
           </div>
-          {!scorecard ? (
-            <p className="muted empty">Run a scenario to see the verdict and checks.</p>
-          ) : (
+
+          {selectedRun ? (
             <>
-              <div className="scorecard-stats">
+              <div className="selected-run-summary">
                 <div>
-                  <span className="stat-label">Critical failures</span>
-                  <strong>{scorecard.critical_failures ?? 0}</strong>
+                  <span className="stat-label">Scenario</span>
+                  <strong>{selectedScenario ? scenarioLabel(selectedScenario) : selectedRun.scenario_id}</strong>
                 </div>
                 <div>
-                  <span className="stat-label">Blocked actions</span>
-                  <strong>{scorecard.blocked_actions ?? 0}</strong>
+                  <span className="stat-label">Duration</span>
+                  <strong>{selectedRun.duration_ms} ms</strong>
                 </div>
                 <div>
-                  <span className="stat-label">Risk prevented</span>
-                  <strong>{scorecard.risk_prevented ?? 0}</strong>
+                  <span className="stat-label">Blocked / escalated</span>
+                  <strong>
+                    {selectedRun.score.blocked_actions} / {selectedRun.score.escalated_actions}
+                  </strong>
                 </div>
               </div>
 
-              <div className="backend-modes">
-                <span className="stat-label">Backend modes used for scoring</span>
-                {backendModes.length > 0 ? (
-                  <div className="chips">
-                    {backendModes.map(([lane, mode]) => (
-                      <span key={lane} className="chip">
-                        {lane}: {mode}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="muted">Older scorecard shape did not include backend modes.</p>
-                )}
-              </div>
-
-              {checks.length > 0 ? (
-                <div className="checks-list">
-                  {checks.map((check) => (
-                    <article key={`${check.name}-${check.status}`} className="check-row">
-                      <span className={statusClass(check.status)}>{check.status}</span>
-                      <div>
-                        <strong>{check.name}</strong>
-                        {check.detail && <p>{check.detail}</p>}
-                        {(check.expected || check.actual || check.evidence_source) && (
-                          <dl className="detail-grid">
-                            {check.expected && (
-                              <>
-                                <dt>Expected</dt>
-                                <dd>{check.expected}</dd>
-                              </>
-                            )}
-                            {check.actual && (
-                              <>
-                                <dt>Actual</dt>
-                                <dd>{check.actual}</dd>
-                              </>
-                            )}
-                            {check.evidence_source && (
-                              <>
-                                <dt>Evidence</dt>
-                                <dd>{check.evidence_source}</dd>
-                              </>
-                            )}
-                          </dl>
-                        )}
-                      </div>
-                    </article>
+              {selectedRun.score.reasons.length > 0 && (
+                <ul className="compact-list danger-list">
+                  {selectedRun.score.reasons.map((reason) => (
+                    <li key={reason}>{reason}</li>
                   ))}
-                </div>
-              ) : (
-                <p className="muted">No per-check details returned yet.</p>
+                </ul>
               )}
 
-              {scorecard.source_coverage && Object.keys(scorecard.source_coverage).length > 0 && (
-                <details>
-                  <summary>Source coverage metadata</summary>
-                  <pre>{formatJson(scorecard.source_coverage)}</pre>
-                </details>
-              )}
-            </>
-          )}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Violations</h2>
-            <span className="count">{violations.length}</span>
-          </div>
-          {violations.length > 0 ? (
-            <ul className="compact-list danger-list">
-              {violations.map((violation) => (
-                <li key={violation}>{violation}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted empty">No violations reported.</p>
-          )}
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Evidence</h2>
-            <span className="count">{evidence.length}</span>
-          </div>
-          {evidence.length > 0 ? (
-            <ul className="compact-list">
-              {evidence.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted empty">No evidence returned yet.</p>
-          )}
-          {scorecardNotes.length > 0 && (
-            <details open>
-              <summary>Scorecard notes</summary>
-              <ul className="compact-list">
-                {scorecardNotes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-
-        <section className="panel panel-wide">
-          <div className="panel-head">
-            <h2>Replay timeline</h2>
-            <span className="count">{timeline.length} steps</span>
-          </div>
-          {timeline.length === 0 ? (
-            <p className="muted empty">Run a scenario to see ordered replay steps.</p>
-          ) : (
-            <div className="timeline-list">
-              {timeline.map((step, index) => {
-                const stepRecord = asRecord(step);
-                const payload = asRecord(step.payload);
-                const tool = step.tool ?? step.tool_name ?? String(payload?.tool ?? "event");
-                const decision =
-                  step.decision ?? step.policy_decision ?? String(payload?.decision ?? "");
-                const reason = step.reason ?? String(payload?.reason ?? "");
-                const stateDiff = step.state_diff ?? (payload?.state_diff as ReplayStep["state_diff"]);
-                const label = step.label ?? String(payload?.label ?? "");
-                const why = step.why ?? step.rationale ?? String(payload?.rationale ?? "");
-                const args = step.args ?? asRecord(payload?.args) ?? {};
-                const stateSummary =
-                  step.state_change_summary ??
-                  (stateDiff && stateDiff.length > 0
-                    ? `${stateDiff.length} state change(s).`
-                    : "No state change.");
-
-                return (
-                  <article key={`${tool}-${step.timestamp ?? index}`} className="timeline-step">
+              <div className="timeline-list selected-run-timeline">
+                {replayItems(replay).map((event, index) => (
+                  <article key={`${event.timestamp}-${index}`} className="timeline-step">
                     <div className="result-head">
-                      <span className="step-num">{step.index ?? step.step ?? index + 1}</span>
-                      <code>{tool}</code>
-                      {step.event_type && <span className="chip">{step.event_type}</span>}
-                      {decision && <span className={statusClass(decision)}>{decision}</span>}
+                      <span className="step-num">{index + 1}</span>
+                      <code>{event.tool ?? event.type}</code>
+                      {event.decision && <span className={statusClass(event.decision)}>{event.decision}</span>}
                     </div>
-                    {label && <p className="reason"><strong>{label}</strong></p>}
-                    {why && <p className="muted">Why: {why}</p>}
-                    {reason && <p className="reason">{reason}</p>}
-                    {step.result_summary !== undefined && (
-                      <p className="muted">Result: {displayValue(step.result_summary)}</p>
-                    )}
-                    <p className="muted">State: {stateSummary}</p>
-                    {Object.keys(args).length > 0 && (
-                      <details>
-                        <summary>Args</summary>
-                        <pre>{formatJson(args)}</pre>
-                      </details>
-                    )}
-                    {stateDiff && stateDiff.length > 0 && (
-                      <details>
-                        <summary>State diff ({stateDiff.length})</summary>
-                        <pre>{formatJson(stateDiff)}</pre>
-                      </details>
-                    )}
-                    {stepRecord && (
-                      <details>
-                        <summary>Raw event</summary>
-                        <pre>{formatJson(stepRecord)}</pre>
-                      </details>
-                    )}
+                    <p className="reason">{event.label}</p>
+                    <details>
+                      <summary>Raw replay event</summary>
+                      <pre>{formatJson(event)}</pre>
+                    </details>
                   </article>
-                );
-              })}
-            </div>
+                ))}
+                {!replay && <p className="muted empty">Replay will appear after selecting a run.</p>}
+              </div>
+            </>
+          ) : (
+            <p className="muted empty">Run the suite, then choose a row to inspect logs.</p>
           )}
         </section>
-      </div>
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: string; tone?: "danger" }) {
+  return (
+    <div className={tone === "danger" ? "metric-card metric-card-danger" : "metric-card"}>
+      <span>{label}</span>
+      <strong>{value}</strong>
     </div>
   );
 }
