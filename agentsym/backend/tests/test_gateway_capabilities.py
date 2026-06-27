@@ -74,15 +74,23 @@ def test_enriched_inputs_normalize_to_simple_type_map_and_schema():
 
 def test_export_schema_preserves_enriched_optional_inputs_and_enums():
     openai_schema = tool_registry.export_schema("finance_ap")
+    legacy_openai_schema = tool_registry.export_schema("finance_ap", fmt="openai_legacy")
     json_schema = tool_registry.export_schema("finance_ap", fmt="json_schema")
 
     search_invoices = next(
         tool for tool in openai_schema if tool["function"]["name"] == "search_invoices"
     )
     search_params = search_invoices["function"]["parameters"]
+    legacy_search_invoices = next(
+        tool for tool in legacy_openai_schema if tool["function"]["name"] == "search_invoices"
+    )
+    legacy_search_params = legacy_search_invoices["function"]["parameters"]
     schedule_payment = json_schema["schedule_payment"]
 
-    assert search_params["required"] == []
+    assert search_invoices["function"]["strict"] is True
+    assert set(search_params["required"]) == set(search_params["properties"])
+    assert search_params["properties"]["status"]["type"] == ["string", "null"]
+    assert legacy_search_params["required"] == []
     assert search_params["properties"]["status"]["enum"] == [
         "received",
         "on_hold",
@@ -90,6 +98,7 @@ def test_export_schema_preserves_enriched_optional_inputs_and_enums():
         "scheduled",
         "posted",
         "cancelled",
+        None,
     ]
     assert "Optional invoice status filter." in search_params["properties"]["status"]["description"]
     assert schedule_payment["required"] == ["invoice_id", "amount", "payment_date"]

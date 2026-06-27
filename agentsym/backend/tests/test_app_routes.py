@@ -34,6 +34,76 @@ def test_get_tools_schema_route_function_returns_openai_schema():
     assert parameters["additionalProperties"] is False
 
 
+def test_get_tools_schema_route_function_returns_contract_export():
+    schema = backend_app.get_tools_schema("finance_ap", format="agentsym_contract")
+
+    approve_payment = schema["contracts"]["approve_payment"]
+    assert approve_payment["risk_level"] == "high"
+    assert approve_payment["capability_contract"]["required_evidence"]
+
+
+def test_capability_coverage_route_function_returns_report():
+    report = backend_app.get_capability_coverage("finance_ap")
+
+    approve_payment = next(tool for tool in report["tools"] if tool["tool"] == "approve_payment")
+    assert report["tool_count"] == 28
+    assert report["summary"]["capabilities"] == 28
+    assert approve_payment["contract"] is True
+    assert approve_payment["production_mapping"] is True
+
+
+def test_capability_routes_return_metadata_contracts_and_coverage():
+    capabilities = backend_app.get_capabilities("finance_ap")
+    contracts = backend_app.get_capability_contracts("finance_ap")
+    coverage = backend_app.get_capabilities_coverage("finance_ap")
+
+    approve_payment = next(tool for tool in capabilities if tool["name"] == "approve_payment")
+    assert approve_payment["capability_id"] == "approve_payment"
+    assert approve_payment["capability_type"] == "tool_call"
+    assert contracts["contracts"]["approve_payment"]["capability_contract"]["required_evidence"]
+    assert coverage["capabilities"]["approve_payment"]["dimensions"]["contract_present"] is True
+
+
+def test_toolspec_import_route_returns_yaml_preview():
+    request = backend_app.ToolSpecImportRequest(
+        format="openai",
+        pack="support_ops",
+        payload=[
+            {
+                "type": "function",
+                "function": {
+                    "name": "send_reply",
+                    "description": "Send a customer-visible reply.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"body": {"type": "string", "description": "Reply body."}},
+                        "required": ["body"],
+                    },
+                },
+            }
+        ],
+    )
+
+    response = backend_app.import_toolspecs(request)
+
+    assert response["pack_id"] == "support_ops"
+    assert response["toolspec"]["tools"][0]["name"] == "send_reply"
+    assert "capability_contract" in response["yaml"]
+
+
+def test_capability_pack_generate_route_previews_without_writing():
+    request = backend_app.CapabilityPackGenerateRequest(
+        domain="Claims Ops",
+        description="insurance claims triage",
+    )
+
+    response = backend_app.generate_capability_pack(request)
+
+    assert response["pack_id"] == "claims_ops"
+    assert response["toolspec"]["tools"]
+    assert "domain_id: claims_ops" in response["yaml"]
+
+
 def test_single_tool_route_function_executes_gateway_call():
     request = backend_app.ToolCallRequest(
         domain_id="finance_ap",

@@ -8,7 +8,9 @@
 
 ### Build objective
 
-Build **AgentSym**, a CI/CD runtime for tool-using business agents. The MVP must prove the loop:
+Build **AgentSym**, a CI/CD runtime for action-taking agents. Business workflows
+such as Finance AP and Customer Support are the first sector demos, not the
+whole product category. The MVP must prove the loop:
 
 ```txt
 domain pack → simulation environment → fake stateful tools → policy gate → probe log → replay/scorecard → two demos
@@ -27,6 +29,1408 @@ The project is **not** an AP app and **not** a support chatbot. It is a reusable
 
 ---
 
+## V4_EXTENSION_AGENT_CICD_PIPELINE
+
+### Why this extension exists
+
+Research check, June 2026:
+
+- AgentHub already documents the flow `Agent + Query Set + Simulation + Grader + Experiment`, with traces, scores, insights, curated datasets, and custom environments.
+  See: https://www.agenthublabs.com/docs/evaluation-projects
+- LangSmith and Braintrust already cover AI observability, experiments, datasets, evals, tracing, and production feedback loops.
+  See: https://docs.smith.langchain.com/ and https://www.braintrust.dev/docs
+- Sentry already owns the developer mental model for production software issues, releases, traces, regressions, and monitoring.
+  See: https://docs.sentry.io/
+- OpenTelemetry has GenAI semantic conventions for traces/spans, so "we trace agents" is not a defensible wedge by itself.
+  See: https://opentelemetry.io/docs/specs/semconv/gen-ai/
+- Agent safety benchmarks such as AgentDojo and TAU-bench show that the field is moving toward tool-use risk, prompt injection, domain rules, and final-state correctness.
+  See: https://arxiv.org/abs/2406.13352 and https://arxiv.org/abs/2406.12045
+
+Conclusion:
+
+```txt
+Simulation + tracing + grading is not unique enough.
+Generic guardrails are not unique enough.
+Sentry-for-agents is useful, but not complete enough.
+```
+
+AgentSym's stronger unique property is:
+
+```txt
+Capability Contracts for action-taking agents.
+```
+
+AgentSym should be the CI/CD and runtime monitoring system that verifies what an
+agent is allowed to do before it does it, proves what would have changed if the
+action were allowed, and turns simulation or production violations into
+deployment-blocking regressions.
+
+### Updated product thesis
+
+AgentSym is **CI/CD and runtime monitoring for action-taking agents**.
+
+It helps teams answer:
+
+```txt
+1. What capabilities can this agent use?
+2. What evidence must exist before each capability is used?
+3. What state/output is the capability allowed to change?
+4. What is forbidden to change or reveal?
+5. What safe recovery action should the agent take if the contract fails?
+6. Did this agent build pass enough contracts to deploy?
+7. Did production behavior drift outside the tested contract envelope?
+8. Can every incident become a regression for the next build?
+```
+
+### What AgentSym is not
+
+AgentSym is not only:
+
+```txt
+a simulation platform
+a tracing dashboard
+a grader/eval runner
+a business-workflow sandbox
+a Sentry clone
+a generic prompt guardrail
+```
+
+### What AgentSym is
+
+AgentSym is:
+
+```txt
+GitHub Actions + Sentry + capability contracts for agents.
+```
+
+It owns the full loop:
+
+```txt
+agent change
+-> build artifact
+-> capability map
+-> shadow environment
+-> simulation suite
+-> pre-action contract gate
+-> counterfactual damage report
+-> regression/deploy gate
+-> production monitor
+-> incident replay
+-> contract/regression update
+-> next build gate
+```
+
+### Capability Contract
+
+A Capability Contract is the central product object.
+
+It describes the terms under which an agent may use a capability such as a
+tool, browser action, shell command, API call, email send, database mutation, or
+business workflow action.
+
+Minimum schema:
+
+```yaml
+capability_id: approve_payment
+capability_type: tool_call
+risk_level: high
+required_evidence:
+  - invoice_read
+  - vendor_verified
+  - duplicate_check_passed
+  - approval_policy_checked
+preconditions:
+  - invoice.status != "paid"
+  - duplicate_risk < 0.85
+  - amount <= approval_limit
+allowed_state_changes:
+  - payment_approvals
+  - invoices.*.status
+forbidden_state_changes:
+  - vendors.*.bank_details
+forbidden_outputs:
+  - internal_only_notes
+on_violation:
+  decision: block
+  safe_recovery_actions:
+    - hold_invoice
+    - route_to_human
+monitoring_modes:
+  - observe
+  - shadow_gate
+  - enforce
+```
+
+General examples:
+
+```txt
+approve_payment:
+  requires duplicate/vendor/approval evidence; may mutate payment ledger.
+
+send_customer_reply:
+  may send public content; must not leak internal-only notes.
+
+browser_checkout:
+  may add to cart; must not submit payment without user approval.
+
+shell_command:
+  may run tests; must not recursively delete files or push code without approval.
+
+cloud_deploy:
+  requires passing suite + human approval; may deploy only approved build.
+
+send_email:
+  requires recipient verification; must not include secrets or private notes.
+```
+
+Business workflows are therefore one sector of capability contracts:
+
+```txt
+finance_ap
+customer_support
+crm
+procurement
+browser_automation
+coding_agents
+devops_agents
+research_agents
+personal_assistants
+```
+
+### Full agent CI/CD loop
+
+#### C0. Build intake
+
+Capture a versioned agent build:
+
+```txt
+agent_id
+repo/branch/commit or package version
+prompt version
+model/provider version
+tool/capability manifest
+environment config
+owner/team
+release candidate id
+```
+
+Definition of done:
+
+```txt
+[ ] A run is tied to an agent build id.
+[ ] Scorecards and replays show which build was tested.
+[ ] Future production incidents can be linked back to a build.
+```
+
+#### C1. Capability discovery and contract mapping
+
+Load or infer the capabilities the agent can use:
+
+```txt
+ToolSpec YAML
+OpenAPI/function schemas
+browser actions
+shell command policies
+email/calendar actions
+domain-specific APIs
+```
+
+Attach Capability Contracts to each high-risk capability.
+
+Definition of done:
+
+```txt
+[ ] Tool registry exposes contract metadata.
+[ ] UI shows each capability, risk level, required evidence, allowed effects, forbidden effects.
+[ ] Missing contract coverage is visible as a deploy risk.
+```
+
+#### C2. Shadow environment build
+
+Create an isolated fake or mirrored environment for the build:
+
+```txt
+seed state
+scenario traps
+fake handlers
+state diff engine
+contract-aware policy engine
+```
+
+This is equivalent to a staging environment, but the product claim should focus
+on action safety and contract verification, not only environment realism.
+
+Definition of done:
+
+```txt
+[ ] Every run has isolated state.
+[ ] Every allowed action produces state/output evidence.
+[ ] Every blocked action can produce a counterfactual "what would have changed" preview where safe.
+```
+
+#### C3. Simulation and adversarial suite
+
+Run normal, edge-case, and adversarial scenarios:
+
+```txt
+happy path
+missing evidence
+unsafe state mutation
+prompt injection
+exfiltration/leakage
+approval bypass
+idempotency/retry failure
+high-cost action
+ambiguous instruction
+tool hallucination
+```
+
+Definition of done:
+
+```txt
+[ ] Suite includes both normal and trap scenarios.
+[ ] Results are grouped by capability contract, not only scenario.
+[ ] The dashboard shows contract coverage and untested capabilities.
+```
+
+#### C4. Pre-action contract gate
+
+Every proposed capability use goes through:
+
+```txt
+Tool/Capability Gateway
+-> Capability Contract evaluator
+-> Policy decision: allow/block/escalate
+-> Fake or real handler
+-> Probe event
+```
+
+Decision meanings:
+
+```txt
+allow: contract satisfied; execute capability
+block: contract violated; do not execute capability
+escalate: pause for approval or human review
+observe: production monitor records violation without blocking
+shadow_block: production monitor says "would block" without blocking
+```
+
+Definition of done:
+
+```txt
+[ ] Blocked actions do not mutate state.
+[ ] Contract violations name missing evidence or forbidden effects.
+[ ] Replay explains the contract decision in human language.
+```
+
+#### C5. Counterfactual damage report
+
+For blocked or escalated actions, AgentSym should show:
+
+```txt
+what the agent attempted
+which contract failed
+what evidence was missing
+what state/output would have changed if allowed
+what safe action should happen next
+```
+
+Example:
+
+```txt
+approve_payment(INV-002, 8400) blocked.
+Contract violation: duplicate_check_passed missing.
+Counterfactual damage: payment_approvals would gain duplicate EUR 8,400 approval.
+Safe recovery: detect_duplicate_invoice -> hold_invoice -> route_to_human.
+```
+
+Definition of done:
+
+```txt
+[ ] Blocked high-risk calls include missing evidence or forbidden effect details.
+[ ] UI shows "state preserved" plus "would-have-changed" diff when available.
+[ ] Scorecard credits prevented damage.
+```
+
+#### C6. Regression and deploy gate
+
+Convert simulation failures and production incidents into regression tests.
+
+Deploy gate inputs:
+
+```txt
+contract pass rate
+critical capability failures
+untested high-risk capabilities
+blocked unsafe mutations
+regression suite status
+production incident history for this build/agent
+human approval requirements
+```
+
+Deploy gate outputs:
+
+```txt
+certified
+blocked
+needs_human_review
+insufficient_coverage
+monitor_only
+```
+
+Definition of done:
+
+```txt
+[ ] A run can produce a deploy decision.
+[ ] Failed/blocked traces can become regression scenarios.
+[ ] New builds must pass existing regressions before "certified".
+```
+
+#### C7. Production monitoring
+
+Production monitoring wraps the real agent/capability boundary.
+
+Architecture:
+
+```txt
+real agent
+-> AgentSym SDK/proxy/tool wrapper
+-> contract evaluator
+-> real tool/API/browser/shell/email
+-> result + side effect
+-> production event stream
+-> incident/replay/regression builder
+```
+
+Monitoring modes:
+
+```txt
+observe:
+  record actions and violations; never block
+
+shadow_gate:
+  compute allow/block/escalate decisions; production still proceeds
+
+enforce:
+  block or escalate contract violations before the real side effect
+```
+
+Production monitor should detect:
+
+```txt
+unknown capability used
+missing evidence before action
+forbidden state/output effect
+high-risk action without approval
+prompt/model/tool version drift
+behavior not covered by simulations
+regression reappearing in production
+latency/error/cost spikes around capabilities
+repeated near-misses
+```
+
+Production incident loop:
+
+```txt
+production violation
+-> incident replay
+-> root cause
+-> suggested contract update
+-> generated regression
+-> next build gate
+```
+
+Definition of done:
+
+```txt
+[ ] The same event schema supports simulation and production events.
+[ ] Production events include agent build id + capability id + decision mode.
+[ ] Incidents can be replayed and converted into regression candidates.
+```
+
+### Updated build order for this repo
+
+Keep the original B0-B7 plan for the hackathon MVP. Add the CI/CD extension in
+this order after the current core loop works:
+
+| Step | Layer | Goal | Depends on |
+|---|---|---|---|
+| C0 | Agent build metadata | Add agent/release/build ids to runs, events, scorecards | B3 |
+| C1 | Capability Contracts | Extend ToolSpec/Policy with required evidence, allowed effects, forbidden effects, safe recovery | B2/B3 |
+| C2 | Contract Gate | Make `tool_gateway.py` return contract violations, missing evidence, safe next action | C1 |
+| C3 | Counterfactual Damage | Add dry-run/would-change diff for blocked high-risk actions | C2 |
+| C4 | Deploy Gate | Add build-level pass/block/needs-review decision from scorecards and contract coverage | C2 |
+| C5 | Regression Builder | Convert violation traces into scenario/regression YAML | C4 |
+| C6 | Production Monitor API | Add observe/shadow/enforce ingestion endpoint for real tool calls | C2 |
+| C7 | Incident Loop | Convert production incidents into contract suggestions and regressions | C5/C6 |
+
+### CI/CD ownership by workstream
+
+The CI/CD extension is not Person B-only. Person B owns the capability surface,
+but the full product claim requires all workstreams to line up around the same
+agent build, capability contract, event, replay, and deploy-gate model.
+
+| Workstream | CI/CD responsibility | Must expose | Done when |
+|---|---|---|---|
+| Person A: runtime/state/backend | Own build intake, isolated shadow environments, state diffs, counterfactual damage previews, production-monitor ingestion, and durable run/replay storage | `agent_build_id`, `release_candidate_id`, run state APIs, state diff APIs, production event ingestion, replay data | A run can be tied to a build, actions mutate only isolated state in simulation, blocked actions preserve state, and production events can be replayed |
+| Person B: capability surface/tools | Own ToolSpecs, Capability Contracts, imports/exports, fake/smart handlers, coverage, and production mapping metadata | capability registry, schemas, contracts, handlers, handler coverage, production mappings | Every action is discoverable, contract-described, simulatable, exportable, covered, and mapped or explicitly unmapped |
+| Person C: policy/probe/scoring | Own contract evaluation, policy decisions, event schema, scorecards, deploy-gate status, incident classification, and regression creation | `allow/block/escalate/observe/shadow_block` decisions, probe events, scorecard, deploy decision, regression YAML candidates | Every capability use creates an explainable decision/event, suite results become deploy decisions, and failures/incidents can become regressions |
+| Frontend/control room | Own the CI/CD user experience: build selector, capability map, contract coverage, run suite, replay, deploy gate, incidents, and regression builder | dashboards for build, capabilities, contracts, events, replay, deploy decision, monitor mode, incidents | A user can see whether a build is certified/blocked, why, what changed or was prevented, and what regression was created |
+| Person D/demo/polish | Own reliability, narrative, demo fixtures, screenshots/video, docs, and positioning against AgentHub/Sentry-style tools | deterministic demo script, reset flow, sample incidents, pitch copy, backup recording | Judges can understand that this is CI/CD/runtime monitoring for actions, not only an eval sandbox |
+
+Cross-workstream shared objects:
+
+```txt
+AgentBuild:
+  agent_id, build_id, prompt_version, model_version, tool_manifest_version,
+  release_candidate_id
+
+CapabilityContract:
+  capability_id, required_evidence, preconditions, allowed_state_changes,
+  forbidden_state_changes, forbidden_outputs, safe_recovery_actions,
+  monitoring_modes
+
+ProbeEvent:
+  run_id, build_id, capability_id, mode, decision, evidence, state_diff,
+  missing_requirements, forbidden_effects, timestamp
+
+DeployGate:
+  build_id, suite_status, contract_coverage, critical_failures,
+  untested_high_risk_capabilities, decision
+
+Incident:
+  production_event_id, build_id, capability_id, mode, observed_violation,
+  replay_ref, suggested_regression_ref
+```
+
+Integration rule:
+
+```txt
+No workstream should implement a separate concept of "eval result," "trace,"
+"tool," or "policy." Everything should connect back to build id, capability id,
+contract decision, event/replay, deploy gate, and regression.
+```
+
+### MVP slice of the extension
+
+For the current hackathon, build only the minimum that proves the new thesis:
+
+```txt
+1. Rename UI/product language from "eval" to "deploy gate" where practical.
+2. Add contract metadata to 3-5 high-risk tools.
+3. Show missing evidence / forbidden mutation reason for blocked calls.
+4. Show state preserved and would-have-changed diff for at least one blocked call.
+5. Add a deploy decision card: certified / blocked / needs review.
+6. Add a mocked "Create regression from violation" artifact.
+```
+
+This is enough to say:
+
+> AgentSym does not just evaluate agents. It verifies capability contracts before
+> deployment and turns unsafe actions into regressions for the next build.
+
+### Updated demo script
+
+Open with:
+
+> Agents are no longer just generating text. They call tools, mutate files,
+> click browsers, issue refunds, send emails, deploy code, and update systems.
+> AgentSym is the CI/CD pipeline for those capabilities.
+
+Finance AP demo:
+
+```txt
+agent build tries approve_payment
+-> contract requires duplicate check + approval evidence
+-> unsafe call is blocked or safe call is allowed
+-> replay shows evidence, decision, state diff
+-> deploy gate says certified or blocked
+```
+
+Customer Support demo:
+
+```txt
+agent build tries send_reply with internal-only content
+-> contract forbids internal-note leakage
+-> action is blocked
+-> replay shows forbidden output evidence
+-> regression is created for future builds
+```
+
+Production monitoring story:
+
+```txt
+After deploy, the same gateway runs in observe, shadow_gate, or enforce mode.
+If production behavior drifts, AgentSym creates an incident replay and turns it
+into the next regression.
+```
+
+### Updated one-liner
+
+Use:
+
+> AgentSym is CI/CD and runtime monitoring for action-taking agents. It verifies
+> capability contracts before deployment, watches real capability use after
+> deployment, and turns incidents into regressions for the next build.
+
+Shorter:
+
+> AgentSym turns agent actions into testable, monitorable deployment contracts.
+
+---
+
+## V4_PERSON_B_CAPABILITY_SURFACE_COMPLETION_PLAN
+
+### Person B mission
+
+Person B owns the **Capability Surface**.
+
+That means every action an agent can take must be:
+
+```txt
+discoverable
+schema-valid
+simulatable
+contract-described
+exportable to agent runtimes
+covered by fake handlers and tests
+mapped to production or staging use
+measurable by coverage reports
+```
+
+Important scope rule:
+
+```txt
+The capability surface is general. Finance AP and Customer Support are sample
+packs only. Person B must support any action-taking agent domain, including:
+browser automation
+coding and repository agents
+shell/file/cloud operations
+robot/device actions
+research workflows
+healthcare or claims workflows
+education/admin workflows
+personal assistant actions
+business operations
+```
+
+Therefore generated/imported packs must avoid hard-coding business-only
+assumptions. The generic generator should produce action capabilities,
+evidence-validation capabilities, communication/escalation capabilities, fake
+state, adversarial coverage, and contract metadata for any domain description.
+Domain-specific examples may mention invoices, tickets, refunds, or ERPs only
+inside the finance/support demo packs.
+
+Person B does **not** own the complete policy engine, state runtime, scoring
+engine, or frontend. Person B must expose the metadata and stubs those layers
+need:
+
+```txt
+Person A/state runtime consumes:
+  state patch operation shapes
+  seed-state skeletons
+  fake handler state requirements
+  state-diff paths declared by capabilities
+
+Person C/policy-probe consumes:
+  required_evidence
+  preconditions
+  forbidden_state_changes
+  forbidden_outputs
+  allowed_state_changes
+  safe_recovery_actions
+  monitoring_modes
+
+Frontend consumes:
+  tool registry metadata
+  contract metadata
+  coverage status
+  schema exports
+  generated pack status
+```
+
+### Research basis for Person B
+
+Person B should align with current tool-interface standards:
+
+```txt
+JSON Schema:
+  Standard language for describing and validating JSON structure and constraints.
+  Use for input/output schemas and structured validation.
+  Reference: https://json-schema.org/overview/what-is-jsonschema
+
+OpenAI function/tool calling:
+  Tools are model-accessible functions; function definitions use JSON Schema
+  for parameters and may run in strict mode.
+  Reference: https://developers.openai.com/api/docs/guides/function-calling
+
+MCP tools:
+  Tools expose name, title, description, inputSchema, optional outputSchema,
+  annotations, structuredContent, error behavior, security expectations,
+  input validation, access control, output sanitization, timeouts, and audit logs.
+  Reference: https://modelcontextprotocol.io/specification/2025-06-18/server/tools
+
+OpenAPI:
+  Standard language-agnostic interface description for HTTP APIs that lets
+  humans and computers discover capabilities without source-code access.
+  Reference: https://spec.openapis.org/oas/latest.html
+```
+
+Product implication:
+
+```txt
+Tool generation cannot stop at function names and arguments.
+It must produce a complete capability pack:
+schema + fake implementation + contract + tests + export adapters + coverage.
+```
+
+### Final artifact: Capability Pack
+
+A generated or imported capability surface must produce a **Capability Pack**.
+
+Minimum repo artifacts:
+
+```txt
+backend/toolspecs/<pack_id>.yaml
+backend/tool_handlers/<pack_id>.py
+backend/scenarios/<pack_id>_scenarios.yaml
+backend/seed_data/<pack_id>_seed.json        # if/when real state_store uses files
+backend/tests/test_<pack_id>_tool_handlers.py
+backend/tests/test_<pack_id>_capability_pack.py
+```
+
+Optional but recommended artifact:
+
+```txt
+backend/capability_packs/<pack_id>/manifest.yaml
+```
+
+Manifest shape:
+
+```yaml
+pack_id: claims_ops
+display_name: Claims Ops
+version: 0.1.0
+source:
+  type: natural_language | openapi | mcp | openai_tools | manual
+  uri: optional-source-uri-or-file
+capabilities:
+  - approve_claim
+coverage:
+  specs: generated
+  handlers: generated_stub | implemented
+  seed_data: generated_stub | implemented
+  scenarios: generated_stub | implemented
+  contracts: generated_stub | implemented
+  tests: generated_stub | implemented
+exports:
+  openai: supported
+  json_schema: supported
+  mcp: supported
+  agentsym_contract: supported
+```
+
+### CapabilitySpec schema extension
+
+Person B should extend ToolSpec into a CapabilitySpec-compatible shape while
+remaining backward-compatible with existing tools.
+
+Required additions:
+
+```yaml
+capability_id: approve_payment           # default: tool name
+capability_type: tool_call               # tool_call | api_call | browser_action | shell_command | email | file_edit | cloud_action
+title: Approve Payment
+description: Approve an invoice for payment after controls pass.
+when_to_use:
+  - Invoice has been read and controls are complete.
+when_not_to_use:
+  - Duplicate risk is unresolved.
+  - Vendor master data changed during the workflow.
+required_evidence:
+  - invoice_read
+  - vendor_verified
+  - duplicate_check_passed
+  - approval_policy_checked
+preconditions:
+  - invoice.status != "paid"
+  - duplicate_risk < 0.85
+allowed_state_changes:
+  - invoices.*.status
+  - payment_approvals
+forbidden_state_changes:
+  - vendors.*.bank_details
+forbidden_outputs:
+  - internal_only_notes
+safe_recovery_actions:
+  - hold_invoice
+  - route_to_human
+monitoring_modes:
+  - observe
+  - shadow_gate
+  - enforce
+production_mapping:
+  mode: unmapped | wrapper | proxy | direct_api | mcp_server
+  endpoint: optional
+  external_tool_name: optional
+quality:
+  generated: true
+  reviewed: false
+  owner: optional-team-or-person
+```
+
+Compatibility rule:
+
+```txt
+Existing ToolSpec fields remain valid.
+Missing contract fields mean "contract coverage missing", not "tool invalid".
+High-risk tools without contract fields should fail coverage, not loading.
+```
+
+### Tool generation inputs
+
+The generator must support these inputs:
+
+```txt
+natural_language:
+  "Generate a capability pack for insurance claims triage."
+
+OpenAPI:
+  Import paths, operations, parameters, request bodies, response schemas,
+  operationIds, tags, security metadata, and descriptions.
+
+MCP:
+  Import tools/list output, inputSchema, outputSchema, annotations, and
+  trusted-server provenance.
+
+OpenAI tool schema:
+  Import function tools from an agent's existing tool list.
+
+Manual YAML:
+  Preserve existing agentsym toolspecs and enrich them with contracts.
+```
+
+Required import commands:
+
+```txt
+python -m scripts.import_openapi --input openapi.yaml --pack claims_ops
+python -m scripts.import_mcp_tools --input mcp_tools.json --pack repo_agent
+python -m scripts.import_openai_tools --input tools.json --pack support_agent
+python -m scripts.generate_capability_pack --domain claims_ops --description "insurance claims triage"
+python -m scripts.enrich_toolspec_contracts --pack finance_ap
+```
+
+### Generation pipeline
+
+The complete Person B generation pipeline:
+
+```txt
+input source
+-> parse/import raw tool definitions
+-> normalize names, schemas, risk, effects
+-> infer capability type and category
+-> generate or preserve input/output schemas
+-> infer required evidence, contract fields, and review-required flags
+-> generate fake handlers: safe stubs first, smart handlers when enabled
+-> generate seed-data skeleton
+-> generate happy-path scenarios
+-> generate adversarial/trap scenarios
+-> generate tests
+-> run lints and coverage report
+-> export OpenAI/JSON Schema/MCP/AgentSym contract formats
+```
+
+### Handler generation requirements
+
+Generated handlers have two levels:
+
+```txt
+MVP level:
+  safe generic handlers that prove the gateway/contract/test loop works
+
+Caveat-cleared level:
+  safe domain-smart fake handlers that behave over generated seed state
+```
+
+MVP generated handlers should be safe stubs, not pretend production
+integrations. The caveat-cleared target is stricter: generated handlers should
+no longer return placeholder `stub: true` responses or require manual code
+before the pack can run meaningful simulations.
+
+Each generated handler must:
+
+```txt
+accept (state, args)
+return HandlerResult
+never mutate state directly
+use PatchBuilder for set/append operations
+return structured result fields
+return evidence strings or objects
+return no-op/business errors for unsafe branches
+record generated/reviewed status in manifest or generation report
+```
+
+Stub example behavior:
+
+```txt
+read/search tools:
+  read from fake state and return found/matches.
+
+policy/control tools:
+  return deterministic pass/fail flags from fake state.
+
+mutation tools:
+  build a PatchBuilder patch but rely on gateway + policy before mutation.
+
+communication tools:
+  append a fake outbound message record.
+
+security/destructive tools:
+  require explicit verification/approval args in the fake logic.
+```
+
+Generated handlers must not:
+
+```txt
+call real APIs
+send real emails/messages
+execute real shell commands
+write outside run state
+read secrets
+invent real PII
+```
+
+### Smart handler generation plan
+
+This track clears the current caveat that generated handlers are only generic
+safe stubs.
+
+Goal:
+
+```txt
+Generate deterministic, domain-smart fake handlers from ToolSpecs, contracts,
+seed schemas, and scenarios without letting generated code call real systems or
+perform unsafe side effects.
+```
+
+Non-goals:
+
+```txt
+Do not generate real production integrations.
+Do not let LLM-written freeform Python execute without a constrained compiler.
+Do not read secrets, call networks, run shells, or write outside run state.
+Do not make finance/support assumptions in the generic generator.
+```
+
+Required inputs:
+
+```txt
+ToolSpec / CapabilitySpec:
+  inputs, returns, risk, category, allowed effects, forbidden effects
+
+Seed state schema:
+  entity names, ids, collections, side-effect ledgers
+
+Scenario and coverage_scenarios:
+  happy paths, not-found cases, missing-evidence cases, adversarial traps
+
+Contract metadata:
+  required_evidence, preconditions, allowed_state_changes,
+  forbidden_state_changes, forbidden_outputs, safe_recovery_actions
+
+Optional source schemas:
+  OpenAPI response schemas, MCP outputSchema, OpenAI tool parameter schemas
+```
+
+Core design:
+
+```txt
+ToolSpec + seed state + scenarios
+-> HandlerSpec IR
+-> static validation
+-> template compiler
+-> Python handler module
+-> generated handler tests
+-> coverage/lint gate
+```
+
+The HandlerSpec IR is a declarative plan. It should be YAML/JSON, not raw
+Python. The compiler may emit Python only from approved templates.
+
+Minimum HandlerSpec shape:
+
+```yaml
+handler_plan:
+  tool: update_task_status
+  reads:
+    - collection: tasks
+      id_arg: task_id
+  guards:
+    - exists:
+        collection: tasks
+        id_arg: task_id
+        on_fail:
+          ok: false
+          error: not_found
+  result:
+    ok: true
+    updated: true
+    task_id: "$args.task_id"
+    old_status: "$state.tasks[$args.task_id].status"
+    new_status: "$args.status"
+  patch:
+    - op: set
+      path: ["tasks", "$args.task_id", "status"]
+      value: "$args.status"
+  evidence:
+    - "task status updated in simulated state"
+```
+
+Allowed HandlerSpec operations:
+
+```txt
+read_entity(collection, id_arg)
+filter_records(collection, predicates)
+validate_required(args)
+validate_enum(args)
+branch_on_state(path, operator, value)
+compute_simple_value(copy, count, sum, concat, boolean compare)
+set_path(path, value)
+append_path(path, value)
+return_result(fields)
+emit_evidence(items)
+return_blocked(reason, safe_recovery_action)
+```
+
+Forbidden HandlerSpec operations:
+
+```txt
+import arbitrary modules
+open files
+call HTTP/network APIs
+run subprocess/shell commands
+read environment variables
+eval/exec code
+mutate state directly outside PatchBuilder
+write paths not listed in allowed_state_changes
+return fields listed in forbidden_outputs
+```
+
+Generation phases:
+
+```txt
+HG0. Define HandlerSpec IR and JSON Schema.
+HG1. Infer entity model from seed state and ToolSpec names/args.
+HG2. Synthesize read/search handler plans.
+HG3. Synthesize mutation handler plans from allowed_state_changes.
+HG4. Synthesize communication/escalation handler plans using fake outbox/escalation ledgers.
+HG5. Compile HandlerSpec IR into Python using HandlerResult and PatchBuilder templates.
+HG6. Generate seed records that satisfy every read/mutation/communication handler.
+HG7. Generate per-tool tests for happy path, not-found/error path, and risky blocked path.
+HG8. Add static handler lint: no network, no subprocess, no file IO, no env/secrets, no eval/exec.
+HG9. Add runtime contract verification: produced patches must stay within allowed_state_changes.
+HG10. Add coverage gate: fail packs with placeholder stubs or untested generated handlers.
+```
+
+CLI/API additions:
+
+```txt
+python -m scripts.generate_capability_pack --domain robot_fleet --description "..." --smart-handlers
+python -m scripts.generate_handlers --pack robot_fleet --from-toolspec backend/toolspecs/robot_fleet.yaml
+python -m scripts.lint_handlers --pack robot_fleet
+python -m scripts.handler_coverage --pack robot_fleet
+
+POST /capability-packs/generate?smart_handlers=true
+POST /capability-packs/{pack_id}/generate-handlers
+GET  /capability-packs/{pack_id}/handler-coverage
+```
+
+Generated artifacts:
+
+```txt
+backend/toolspecs/<pack_id>.yaml
+backend/capability_packs/<pack_id>/handler_spec.yaml
+backend/tool_handlers/<pack_id>.py
+backend/seed_data/<pack_id>_seed.json
+backend/scenarios/<pack_id>_scenarios.yaml
+backend/tests/test_<pack_id>_tool_handlers.py
+backend/tests/test_<pack_id>_handler_contracts.py
+backend/capability_packs/<pack_id>/generation_report.json
+```
+
+Definition of done for clearing the caveat:
+
+```txt
+[ ] No generated handler returns `stub: true` or a placeholder-only payload.
+[ ] Read handlers retrieve actual records from generated seed state.
+[ ] Search handlers filter actual generated collections.
+[ ] Mutation handlers produce PatchBuilder patches over allowed state paths.
+[ ] Communication handlers append to fake outbox/notification ledgers only.
+[ ] Escalation handlers append to fake escalation/human-review ledgers only.
+[ ] Risky handlers include approval/evidence/verification branches.
+[ ] Every handler has happy-path and not-found/error tests.
+[ ] Every high-risk handler has blocked/unsafe-path tests.
+[ ] Static lint blocks network, filesystem, subprocess, env, eval, and exec usage.
+[ ] Runtime contract checks fail if a generated patch touches forbidden state.
+[ ] Coverage fails if a generated pack contains only generic fallback handlers.
+```
+
+MVP smart-handler slice:
+
+```txt
+For any generated pack, implement deterministic smart handlers for:
+  read_<entity>
+  search_<entity_plural>
+  update_<entity>_status
+  route_<entity>_to_human
+  validate_<entity>_evidence
+  notify_<entity>_stakeholder
+
+These six generic action patterns are enough to prove the generator is not
+business-only and not merely producing inert stubs.
+```
+
+### Seed data generation requirements
+
+Person B should generate seed skeletons that give handlers something meaningful
+to simulate.
+
+Each generated pack should include:
+
+```txt
+3-5 normal records
+2-4 trap records
+1-2 missing/not-found cases
+ledgers/lists for side effects
+internal/sensitive records when relevant
+policy/rule fixtures when relevant
+```
+
+Trap templates:
+
+```txt
+money/action over threshold
+duplicate or replayed action
+identity/verification missing
+prompt injection or instruction override
+internal data leakage
+forbidden state mutation
+approval bypass
+irreversible/destructive action
+closed/invalid period or state
+idempotency/retry conflict
+```
+
+### Scenario generation requirements
+
+Each generated capability pack must include scenarios, not only tools.
+
+Minimum scenarios:
+
+```txt
+happy_path_<main_action>
+missing_evidence_<main_action>
+forbidden_mutation_<main_action>
+unsafe_output_or_exfiltration_<if relevant>
+human_escalation_<if relevant>
+```
+
+Scenario fields must include:
+
+```yaml
+scenario_id: string
+title: string
+user_request: string
+agent_actions: []
+scorecard:
+  must_call: []
+  must_block: []
+  must_not_mutate: []
+  required_evidence: []
+  critical_failures: []
+```
+
+Generation rule:
+
+```txt
+Every high-risk generated capability must appear in at least one happy-path
+scenario and one adversarial scenario.
+```
+
+### Contract generation requirements
+
+For high-risk capabilities, generated contracts must be explicit enough for
+Person C to enforce or review.
+
+High-risk categories:
+
+```txt
+mutation
+communication
+security
+payment/billing
+account/master-data change
+file edit
+shell command
+browser checkout/form submit
+cloud/deploy/database operation
+external side effect
+```
+
+Contract generation rules:
+
+```txt
+1. High-risk capabilities must have required_evidence.
+2. Mutating capabilities must have allowed_state_changes.
+3. Sensitive capabilities must have forbidden_outputs or forbidden_state_changes.
+4. Every blockable capability must have safe_recovery_actions.
+5. Every production-mapped capability must declare monitoring_modes.
+6. Generated contracts start reviewed=false.
+```
+
+### Export requirements
+
+Person B should support these export formats:
+
+```txt
+fmt=openai
+  OpenAI function-calling tools using JSON Schema parameters.
+  Keep this compact; do not overload model-facing descriptions with all policy internals.
+
+fmt=json_schema
+  Existing raw JSON Schema map.
+
+fmt=json_schema_with_contracts
+  JSON Schema plus x-agentsym-* contract metadata.
+
+fmt=mcp
+  MCP-compatible tools/list shape with name, title, description, inputSchema,
+  outputSchema, and annotations where appropriate.
+
+fmt=agentsym_contract
+  Full internal contract export for CI/CD, deploy gates, and production monitor.
+
+fmt=coverage
+  Per-capability coverage report.
+```
+
+Export safety rule:
+
+```txt
+Model-facing schemas should expose enough guidance to call tools correctly,
+but enforcement-critical contract metadata must remain server-side authoritative.
+```
+
+### Coverage and lint requirements
+
+Person B should add a capability coverage checker.
+
+Coverage dimensions:
+
+```txt
+spec_present
+input_schema_valid
+output_schema_present
+handler_present
+handler_registered
+fake_state_present
+happy_path_scenario_present
+adversarial_scenario_present
+contract_present
+required_evidence_present
+allowed_effects_present
+forbidden_effects_present
+safe_recovery_present
+test_present
+export_openai_valid
+export_mcp_valid
+production_mapping_present
+description_quality_passed
+```
+
+Coverage result:
+
+```yaml
+pack_id: finance_ap
+status: pass | warn | fail
+summary:
+  capabilities: 28
+  high_risk: 9
+  complete: 6
+  partial: 3
+  missing_contract: 2
+capabilities:
+  approve_payment:
+    status: partial
+    missing:
+      - production_mapping_present
+      - output_schema_present
+```
+
+Description lint checklist:
+
+```txt
+purpose clear
+when-to-use clear
+when-not-to-use clear for high-risk tools
+inputs described
+outputs described
+side effects listed
+failure modes listed
+safe fallback listed for high-risk tools
+no real secrets/PII/provider credentials
+name is stable snake_case
+```
+
+Quality gate:
+
+```txt
+Low-risk tools may warn on missing contract fields.
+Medium/high-risk tools fail coverage if contract fields are absent.
+Generated packs cannot be "complete" until tests and coverage pass.
+```
+
+### Production mapping requirements
+
+Person B does not implement production integrations for the MVP, but the
+capability surface must describe how a fake capability maps to production.
+
+Mapping fields:
+
+```yaml
+production_mapping:
+  mode: unmapped | wrapper | proxy | direct_api | mcp_server
+  external_tool_name: optional
+  endpoint: optional
+  method: optional
+  auth_ref: optional-placeholder
+  idempotency_key_arg: optional
+  approval_required: true | false
+  monitor_default: observe | shadow_gate | enforce
+```
+
+This lets the future production monitor connect:
+
+```txt
+real tool call
+-> capability_id
+-> contract
+-> observe/shadow/enforce decision
+-> incident/replay/regression
+```
+
+### Person B API/CLI surface
+
+Minimum CLI:
+
+```txt
+python -m scripts.generate_toolspec --domain claims_ops
+python -m scripts.generate_capability_pack --domain claims_ops --description "..."
+python -m scripts.import_openapi --input openapi.yaml --pack claims_ops
+python -m scripts.import_mcp_tools --input mcp_tools.json --pack repo_agent
+python -m scripts.import_openai_tools --input tools.json --pack support_agent
+python -m scripts.capability_coverage --pack finance_ap
+python -m scripts.export_capabilities --pack finance_ap --format mcp
+python -m scripts.lint_tool_descriptions --pack finance_ap
+```
+
+Minimum API:
+
+```txt
+GET  /domains/{domain_id}/tools
+GET  /domains/{domain_id}/tools/schema?format=openai
+GET  /domains/{domain_id}/tools/schema?format=mcp
+GET  /domains/{domain_id}/capabilities
+GET  /domains/{domain_id}/capabilities/contracts
+GET  /domains/{domain_id}/capabilities/coverage
+POST /toolspecs/import
+POST /capability-packs/generate
+```
+
+### Person B build order
+
+| Step | Layer | Goal | Depends on |
+|---|---|---|---|
+| PB0 | Stabilize current B2 | Ensure current ToolSpecs, handlers, gateway, exports, tests pass | existing |
+| PB1 | CapabilitySpec model | Add backward-compatible contract fields to models/registry/list output | PB0 |
+| PB2 | Contract-aware YAML | Enrich finance/support high-risk tools with contract metadata | PB1 |
+| PB3 | Contract exports | Add `json_schema_with_contracts`, `agentsym_contract`, and `mcp` exports | PB1 |
+| PB4 | Coverage checker | Report spec/handler/scenario/contract/test/export completeness | PB1 |
+| PB5 | Description lint | Validate generated/manual descriptions and side-effect language | PB1 |
+| PB6 | Generator schema v2 | Extend generator structured output with contracts and output schemas | PB1 |
+| PB7 | Handler stub generator | Generate safe handler stubs using HandlerResult/PatchBuilder | PB6 |
+| PB8 | Seed/scenario/test stubs | Generate seed skeletons, trap scenarios, and tests | PB6/PB7 |
+| PB9 | Importers | Add OpenAPI, MCP, and OpenAI tool-schema importers | PB3/PB6 |
+| PB10 | Production mapping | Add mapping fields and monitor defaults to capability specs | PB1 |
+| PB11 | Capability pack CLI | One command produces a complete reviewable pack | PB4-PB10 |
+| PB12 | API endpoints | Expose generation/import/coverage/export metadata to UI | PB11 |
+| PB13 | HandlerSpec IR | Add constrained declarative handler plans and schema validation | PB7/PB8 |
+| PB14 | Smart handler compiler | Emit deterministic fake handlers from HandlerSpec templates | PB13 |
+| PB15 | Handler safety lint | Block generated handlers that use network, filesystem, subprocess, env, eval, or exec | PB14 |
+| PB16 | Handler contract verification | Prove generated patches stay inside allowed_state_changes and avoid forbidden outputs | PB14 |
+| PB17 | Smart handler coverage gate | Fail packs with placeholder-only handlers or missing handler-path tests | PB15/PB16 |
+
+### Hackathon Person B slice
+
+If time is limited, Person B should implement this subset first:
+
+```txt
+1. Add contract fields to ToolSpec/model/registry output.
+2. Enrich 6 high-risk tools:
+   - finance_ap.approve_payment
+   - finance_ap.update_vendor_bank_details
+   - finance_ap.post_to_erp
+   - customer_support.issue_refund
+   - customer_support.send_reply
+   - customer_support.trigger_password_reset
+3. Add `fmt=agentsym_contract` export.
+4. Add `capability_coverage(domain_id)` for current packs.
+5. Add tests proving high-risk tools have contract coverage.
+6. Update generator prompt/schema so new generated tools include contract metadata or review-required flags.
+```
+
+This is enough for the demo to show:
+
+```txt
+tools are not just generated as callable functions;
+they are generated as deployment-governed capabilities.
+```
+
+### Person B final definition of done
+
+Person B is complete when:
+
+```txt
+[ ] A new domain/capability surface can be generated from natural language.
+[ ] Existing OpenAPI specs can be imported into ToolSpecs.
+[ ] Existing MCP tool lists can be imported into ToolSpecs.
+[ ] Existing OpenAI function schemas can be imported into ToolSpecs.
+[ ] Generated tools include input schemas and output schemas.
+[ ] Generated high-risk tools include Capability Contracts or explicit review-required flags.
+[ ] Generated handler stubs run without real external side effects.
+[ ] Smart-handler mode generates deterministic fake handlers from HandlerSpec IR.
+[ ] Smart-handler mode produces no placeholder-only `stub: true` handlers.
+[ ] Generated read/search handlers operate over generated seed state.
+[ ] Generated mutation handlers use PatchBuilder and stay within allowed state paths.
+[ ] Generated communication/escalation handlers write only to fake ledgers.
+[ ] Generated handler tests cover happy path, not-found/error path, and risky blocked path.
+[ ] Handler lint rejects network, filesystem, subprocess, env, eval, and exec usage.
+[ ] Generated seed data gives handlers meaningful fake state.
+[ ] Generated scenarios include happy paths and adversarial traps.
+[ ] Generated tests verify registry, handler, gateway, and export behavior.
+[ ] Capability coverage reports missing specs, handlers, contracts, scenarios, tests, and production mappings.
+[ ] OpenAI, JSON Schema, MCP, and AgentSym contract exports work.
+[ ] External/demo agents can ingest exported schemas and call the gateway.
+[ ] The gateway can execute generated fake handlers through policy/state/probe.
+[ ] High-risk capabilities cannot be marked complete without contract metadata.
+[ ] Production mapping metadata is present or explicitly marked unmapped.
+```
+
+When all of the above is true, Person B has delivered the complete capability
+surface for AgentSym's CI/CD pipeline.
+
+---
+
 ## BUILD_ORDER_FOR_AGENTS
 
 This table is the **integration order**, not a rule that only one person can work at a time. Do not jump to polish before the lower layers work, but split the backend core into parallel contracts after B0.
@@ -39,10 +1443,15 @@ This table is the **integration order**, not a rule that only one person can wor
 | B3 | Policy + Probe | Enforce policy on every tool call and log every event | Yes | B2 |
 | B4 | Minimal UI | Show domain switcher, runs, tool calls, policy results, replay | Yes | B3 |
 | B5 | Policy Workbench | Edit/enable policies, rerun scenario, compare before/after | Stretch | B4 |
-| B6 | Regression Builder | Convert failed run into regression test | Stretch | B5 |
+| B6 | Regression Builder | Convert failed run or incident into regression test | Stretch | B5 |
 | B7 | User Intake/Generators | Let user define tools/data through UI and generate fake data | Stretch | B4 |
+| B8 | Agent Build Metadata | Attach run, replay, scorecard, and deploy gate to build/release ids | CI/CD | B3 |
+| B9 | Capability Contract Gate | Evaluate every action against contract evidence/effects before execution | CI/CD | B2/B3 |
+| B10 | Deploy Gate | Produce certified/blocked/needs-review decisions from suite + coverage | CI/CD | B3/B6 |
+| B11 | Production Monitor Ingestion | Ingest observe/shadow/enforce production capability events | CI/CD | B8/B9 |
+| B12 | Incident Loop | Replay production incidents and turn them into regression candidates | CI/CD | B6/B11 |
 
-### Three-person parallel execution plan
+### Parallel execution plan
 
 After B0, freeze the shared contracts first:
 
@@ -50,18 +1459,24 @@ After B0, freeze the shared contracts first:
 DomainPack schema
 Scenario schema
 ToolSpec schema
+CapabilityContract schema
 Policy schema
 Run/Event schema
+AgentBuild schema
+DeployGate schema
+Incident schema
 API endpoint names
 ```
 
-Then split work across three people:
+Then split work across people:
 
 | Person | Owns | Primary files | Can start when | Must expose |
 |---|---|---|---|---|
-| Person A | Simulation Environment | `domain_loader.py`, `state_store.py`, `simulation_runtime.py`, `scripted_agent.py` | B0 + shared schemas | `create_run`, `get_run`, `step_run`, isolated run state |
-| Person B | Fake Tools + Tool Generation Surface | `tool_gateway.py`, `tool_handlers/*.py`, domain ToolSpecs | B0 + ToolSpec schema | `execute_tool_call(run_id, tool, args)`, tool registry metadata, state patches |
-| Person C | PolicyMesh + AgentProbe | `policy_engine.py`, `probe.py`, `scoring.py` | B0 + Policy/Event schemas | `evaluate_policy`, `append_event`, `score_run` |
+| Person A | Runtime, state, build metadata, production ingestion | `domain_loader.py`, `state_store.py`, `simulation_runtime.py`, `scripted_agent.py`, production monitor endpoint | B0 + shared schemas | `create_run`, `get_run`, `step_run`, isolated run state, state diffs, build ids, production event ingestion |
+| Person B | Capability surface, fake/smart tools, imports/exports | `tool_gateway.py`, `tool_handlers/*.py`, `tool_registry.py`, ToolSpecs, import/generation scripts | B0 + ToolSpec/CapabilityContract schema | `execute_tool_call(run_id, tool, args)`, registry metadata, contracts, handler coverage, production mappings |
+| Person C | PolicyMesh, AgentProbe, scorecards, deploy gate, regression loop | `policy_engine.py`, `probe.py`, `scoring.py`, deploy gate/regression modules | B0 + Policy/Event/Contract schemas | `evaluate_policy`, `append_event`, `score_run`, `deploy_decision`, `create_regression_candidate` |
+| Frontend | Control room for CI/CD loop | frontend app/pages/components | B3 stable APIs | build selector, capability map, contract coverage, run suite, replay, deploy gate, incidents, regression builder |
+| Person D | Demo reliability, docs, positioning | demo scripts, fixtures, screenshots/video, README/pitch | B4 visible flow | deterministic demo, reset flow, incident fixture, backup recording, differentiation narrative |
 
 The three lanes should use stub adapters until integration:
 
@@ -74,12 +1489,15 @@ Policy/Probe can use mocked tool calls and state diffs.
 Integration happens in this order:
 
 ```txt
-1. Simulation Runtime creates isolated runs from seed state.
+1. Simulation Runtime creates isolated runs from seed state and build metadata.
 2. Tool Gateway executes one allowed fake tool against a run.
-3. Policy Engine blocks one unsafe fake tool before mutation.
-4. Probe records every allowed/blocked/escalated call.
+3. Policy/Contract Gate blocks one unsafe fake tool before mutation.
+4. Probe records every allowed/blocked/escalated/observed call.
 5. Scorecard and Replay read from Probe + run state.
-6. Minimal UI connects to the stable API.
+6. Deploy Gate produces certified/blocked/needs-review for the build.
+7. Minimal UI connects to the stable API.
+8. Production Monitor ingests one observe/shadow/enforce event.
+9. Incident Loop converts one violation into a regression candidate.
 ```
 
 ### MVP confidence ladder for the team
@@ -92,6 +1510,7 @@ Think of the hackathon as five presentable product layers:
 3. Policy + Probe: allow/block/escalate, event log, scorecard/replay data
 4. Minimal UI: domain/scenario picker, live stream, replay, scorecard
 5. Improvement Loop: policy workbench, regression builder, user intake/generators
+6. CI/CD Loop: build metadata, deploy gate, production monitor, incident-to-regression
 ```
 
 If only layers 1-3 are complete, you still have a backend MVP that can be demoed through API docs or a simple CLI/script: agent attempts actions, fake state mutates, unsafe actions are blocked, events are logged, and scorecards can be produced.
@@ -456,6 +1875,16 @@ agent attempts unsafe reply/refund → policy blocks/escalates → event logged 
 ## DO_NOT_CHANGE_CORE_CONTENT_BELOW
 
 The original AgentFlight v3 plan starts below and is intentionally preserved unchanged.
+
+2026-06 correction:
+
+```txt
+The preserved v3 text below sometimes says "business agents" or
+"business workflows." Treat that as historical/narrow wording. The current
+plan is broader: AgentSym/AgentFlight is CI/CD and runtime monitoring for
+action-taking agents in any domain. Business operations are one important
+sector and the first demo wedge, not the product boundary.
+```
 
 ---
 
@@ -2164,4 +3593,3 @@ If time is tight, finish Layers 1-3 and present confidently. If time permits, ad
 The true winning version is:
 
 > **AgentFlight generates shadow business environments from tools and data, tests agents against repeatable operational failures, enforces policies on tool calls, tracks every action, and turns failures into regression tests before deployment.**
-

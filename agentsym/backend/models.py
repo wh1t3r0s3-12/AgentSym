@@ -36,6 +36,7 @@ class ToolErrorCode(str, Enum):
     POLICY_BLOCKED = "policy_blocked"
     POLICY_ESCALATE = "policy_escalate"
     HANDLER_ERROR = "handler_error"
+    CONTRACT_VIOLATION = "contract_violation"
 
 
 class RunStatus(str, Enum):
@@ -52,8 +53,63 @@ class ToolInputSpec(BaseModel):
     required: bool | None = None
 
 
+class CapabilityType(str, Enum):
+    TOOL_CALL = "tool_call"
+    API_CALL = "api_call"
+    BROWSER_ACTION = "browser_action"
+    SHELL_COMMAND = "shell_command"
+    EMAIL = "email"
+    FILE_EDIT = "file_edit"
+    CLOUD_ACTION = "cloud_action"
+
+
+class ProductionMapping(BaseModel):
+    """Hints for mapping a fake capability to a reviewed production integration."""
+
+    mode: str = "unmapped"
+    endpoint: str = ""
+    external_tool_name: str = ""
+    auth_ref: str = ""
+    idempotency_key_arg: str = ""
+    approval_required: bool = False
+    monitor_default: str = "observe"
+    # Backward-compatible fields already used by the prior vertical slice.
+    system: str = ""
+    operation_id: str = ""
+    method: str = ""
+    path: str = ""
+    owner: str = ""
+    environments: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
+    data_classification: str = ""
+    external_side_effects: list[str] = Field(default_factory=list)
+    notes: str = ""
+
+
+class CapabilityContract(BaseModel):
+    """CapabilitySpec-style safety contract attached to higher-risk ToolSpecs."""
+
+    required_evidence: list[str] = Field(default_factory=list)
+    preconditions: list[str] = Field(default_factory=list)
+    allowed_state_changes: list[str] = Field(default_factory=list)
+    forbidden_state_changes: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(default_factory=list)
+    safe_recovery_actions: list[str] = Field(default_factory=list)
+    monitoring_modes: list[str] = Field(default_factory=list)
+    production_mapping: ProductionMapping | None = None
+
+
+class CapabilityQuality(BaseModel):
+    generated: bool = False
+    reviewed: bool = False
+    owner: str = ""
+
+
 class ToolSpec(BaseModel):
     name: str
+    capability_id: str = ""
+    capability_type: CapabilityType = CapabilityType.TOOL_CALL
+    title: str = ""
     args: dict[str, Any] = Field(default_factory=dict)
     risk_level: RiskLevel = RiskLevel.LOW
     effects: list[str] = Field(default_factory=list)
@@ -69,6 +125,18 @@ class ToolSpec(BaseModel):
     returns: dict[str, Any] = Field(default_factory=dict)
     output_example: Any | None = None
     category: str = ""
+    when_to_use: list[str] = Field(default_factory=list)
+    when_not_to_use: list[str] = Field(default_factory=list)
+    required_evidence: list[str] = Field(default_factory=list)
+    preconditions: list[str] = Field(default_factory=list)
+    allowed_state_changes: list[str] = Field(default_factory=list)
+    forbidden_state_changes: list[str] = Field(default_factory=list)
+    forbidden_outputs: list[str] = Field(default_factory=list)
+    safe_recovery_actions: list[str] = Field(default_factory=list)
+    monitoring_modes: list[str] = Field(default_factory=list)
+    capability_contract: CapabilityContract | None = None
+    production_mapping: ProductionMapping | None = None
+    quality: CapabilityQuality = Field(default_factory=CapabilityQuality)
 
 
 class PolicyCondition(BaseModel):

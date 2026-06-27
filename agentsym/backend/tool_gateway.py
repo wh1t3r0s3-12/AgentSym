@@ -19,6 +19,7 @@ import copy
 import datetime as _dt
 from typing import Any
 
+import handler_generation
 import tool_registry
 from adapters import policy_adapter, probe_adapter, state_adapter
 from models import (
@@ -224,6 +225,38 @@ def execute_tool_call(
         handler_result = HandlerResult(**handler_result)
 
     patch = handler_result.state_patch or {}
+    contract_violations = handler_generation.validate_handler_result_contract(
+        spec,
+        handler_result.result,
+    ) + handler_generation.validate_handler_patch_contract(spec, patch)
+    if contract_violations:
+        reason = "; ".join(contract_violations)
+        _emit(
+            run_id,
+            domain_id,
+            tool_name,
+            PolicyDecision.ALLOW,
+            {
+                "args": args,
+                "result": handler_result.result,
+                "evidence": handler_result.evidence,
+                "contract_violations": contract_violations,
+                **call_context,
+            },
+            event_type="tool_contract_violation",
+        )
+        return ToolExecutionResult(
+            ok=False,
+            tool=tool_name,
+            domain_id=domain_id,
+            decision=PolicyDecision.ALLOW,
+            error=f"contract_violation: {reason}",
+            error_code=ToolErrorCode.CONTRACT_VIOLATION,
+            risk_level=risk_level,
+            effects=effects,
+            requires_policy_check=requires_policy,
+            dry_run=dry_run,
+        )
     diff: list[dict[str, Any]] = []
 
     if dry_run:

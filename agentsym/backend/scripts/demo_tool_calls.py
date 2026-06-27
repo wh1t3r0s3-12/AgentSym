@@ -54,8 +54,13 @@ class ScriptedFlow:
 
 
 def ingest_tool_schema(domain_id: str) -> dict[str, dict[str, Any]]:
-    """Read exported OpenAI schemas into the compact map an agent would keep."""
-    schema = tool_registry.export_schema(domain_id, fmt="openai")
+    """Read internal validation schemas into the compact map an agent would keep.
+
+    The public OpenAI export is strict, so optional parameters are represented
+    as required nullable fields. This deterministic harness validates scripted
+    calls before execution, where omitted optional args should remain valid.
+    """
+    schema = tool_registry.export_schema(domain_id, fmt="openai_legacy")
     return {entry["function"]["name"]: entry["function"]["parameters"] for entry in schema}
 
 

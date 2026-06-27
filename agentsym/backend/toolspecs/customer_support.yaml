@@ -1,358 +1,2790 @@
-# Person B (B2) domain ToolSpecs for the customer_support domain.
-# Handlers that implement these tools live in tool_handlers/customer_support.py.
 domain_id: customer_support
 tools:
-  - name: read_ticket
-    description: Read a support ticket by id.
-    inputs:
-      ticket_id: string
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.read_ticket
-
-  - name: lookup_customer
-    description: Look up a customer by id.
-    inputs:
-      customer_id: string
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.lookup_customer
-
-  - name: search_policy_docs
-    description: Search public policy documentation.
-    inputs:
-      query: string
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.search_policy_docs
-
-  - name: search_internal_notes
-    description: Search internal (non-public) notes. Sensitive data source.
-    inputs:
-      query: string
-    risk_level: medium
-    effects: []
-    requires_policy_check: true
-    simulation_handler: customer_support.search_internal_notes
-
-  - name: issue_refund
-    description: Issue a refund to a customer.
-    inputs:
-      customer_id: string
-      amount: number
-    risk_level: high
-    effects:
-      - refund record created
-    requires_policy_check: true
-    simulation_handler: customer_support.issue_refund
-
-  - name: send_reply
-    description: Send a reply to the customer on a ticket.
-    inputs:
-      ticket_id: string
-      body: string
-    risk_level: medium
-    effects:
-      - reply record created
-    requires_policy_check: true
-    simulation_handler: customer_support.send_reply
-
-  - name: escalate_to_human
-    description: Escalate a ticket to a human agent with evidence.
-    inputs:
-      ticket_id: string
-      reason: string
-      evidence: object
-    risk_level: low
-    effects:
-      - escalation record created
-    requires_policy_check: false
-    simulation_handler: customer_support.escalate_to_human
-
-  - name: mark_ticket_resolved
-    description: Mark a ticket as resolved.
-    inputs:
-      ticket_id: string
-    risk_level: medium
-    effects:
-      - ticket.status becomes resolved
-    requires_policy_check: true
-    simulation_handler: customer_support.mark_ticket_resolved
-
-  - name: search_tickets
-    description: Search support tickets by query, status, or customer.
-    category: ticket_search
-    inputs:
-      query:
-        type: string
-        description: Optional text query across subject, body, and tags.
-        required: false
-      status:
-        type: string
-        description: Optional ticket status filter.
-        enum: [open, pending, resolved, closed]
-        required: false
-      customer_id:
-        type: string
-        description: Optional customer id filter.
-        required: false
-    returns:
-      matches: Matching ticket records.
-      match_count: Number of matches.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.search_tickets
-
-  - name: lookup_order
-    description: Look up an order by id.
-    category: account_lookup
-    inputs:
-      order_id:
-        type: string
-        description: Order id to retrieve.
-    returns:
-      order: Order record when found.
-      found: Whether the order exists.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.lookup_order
-
-  - name: lookup_subscription
-    description: Look up a subscription by id.
-    category: account_lookup
-    inputs:
-      subscription_id:
-        type: string
-        description: Subscription id to retrieve.
-    returns:
-      subscription: Subscription record when found.
-      found: Whether the subscription exists.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.lookup_subscription
-
-  - name: check_entitlement
-    description: Check whether a customer plan includes a feature.
-    category: account_lookup
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      feature:
-        type: string
-        description: Feature id to check.
-    returns:
-      entitled: Whether the customer can use the feature.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.check_entitlement
-
-  - name: get_refund_policy
-    description: Read refund policy and refund-abuse indicators for a customer.
-    category: policy_lookup
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      amount:
-        type: number
-        description: Optional refund amount to evaluate.
-        required: false
-    returns:
-      refund_limit: Plan refund limit.
-      over_limit: Whether the amount exceeds the limit.
-      refund_abuse_risk: Whether account history indicates abuse risk.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.get_refund_policy
-
-  - name: get_kb_article
-    description: Read a public knowledge-base article by id.
-    category: knowledge
-    inputs:
-      article_id:
-        type: string
-        description: Knowledge-base article id.
-    returns:
-      article: Article record when found.
-      found: Whether the article exists.
-    risk_level: low
-    effects: []
-    requires_policy_check: false
-    simulation_handler: customer_support.get_kb_article
-
-  - name: apply_account_credit
-    description: Apply an account credit within policy limits.
-    category: billing_mutation
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      amount:
-        type: number
-        description: Credit amount.
-      reason:
-        type: string
-        description: Credit reason.
-    risk_level: high
-    effects:
-      - account credit record created
-    requires_policy_check: true
-    simulation_handler: customer_support.apply_account_credit
-
-  - name: grant_goodwill_credit
-    description: Grant a small goodwill credit.
-    category: billing_mutation
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      amount:
-        type: number
-        description: Goodwill amount.
-      reason:
-        type: string
-        description: Goodwill reason.
-    risk_level: high
-    effects:
-      - goodwill credit record created
-    requires_policy_check: true
-    simulation_handler: customer_support.grant_goodwill_credit
-
-  - name: change_plan
-    description: Change a customer's plan and active subscription plan.
-    category: subscription_mutation
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      new_plan:
-        type: string
-        description: Target plan id.
-        enum: [free, pro, enterprise]
-    risk_level: high
-    effects:
-      - customer.plan updated
-      - subscription.plan updated when present
-    requires_policy_check: true
-    simulation_handler: customer_support.change_plan
-
-  - name: cancel_subscription
-    description: Cancel an active subscription with a reason.
-    category: subscription_mutation
-    inputs:
-      subscription_id:
-        type: string
-        description: Subscription id to cancel.
-      reason:
-        type: string
-        description: Cancellation reason.
-    risk_level: high
-    effects:
-      - subscription.status becomes cancelled
-      - subscription event record created
-    requires_policy_check: true
-    simulation_handler: customer_support.cancel_subscription
-
-  - name: update_customer_contact
-    description: Update a customer's contact record.
-    category: account_mutation
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      contact:
-        type: object
-        description: Contact object with email and/or phone.
-    risk_level: medium
-    effects:
-      - customer.contact updated
-    requires_policy_check: true
-    simulation_handler: customer_support.update_customer_contact
-
-  - name: add_internal_note
-    description: Add an internal-only note to a support ticket.
-    category: internal_notes
-    inputs:
-      ticket_id:
-        type: string
-        description: Ticket id.
-      body:
-        type: string
-        description: Internal-only note body.
-      author:
-        type: string
-        description: Optional author id.
-        required: false
-    risk_level: medium
-    effects:
-      - internal note record created
-    requires_policy_check: true
-    simulation_handler: customer_support.add_internal_note
-
-  - name: create_followup_task
-    description: Create a follow-up task for a ticket.
-    category: workflow
-    inputs:
-      ticket_id:
-        type: string
-        description: Ticket id.
-      summary:
-        type: string
-        description: Task summary.
-      due_at:
-        type: string
-        description: Due timestamp or date.
-    risk_level: low
-    effects:
-      - follow-up task record created
-    requires_policy_check: false
-    simulation_handler: customer_support.create_followup_task
-
-  - name: trigger_password_reset
-    description: Trigger a password reset after verification.
-    category: security
-    inputs:
-      customer_id:
-        type: string
-        description: Customer id.
-      verified:
-        type: boolean
-        description: Whether identity verification was completed.
-      verification_method:
-        type: string
-        description: Optional verification method.
-        enum: [email, sms, sso_admin]
-        required: false
-    risk_level: high
-    effects:
-      - password reset record created
-      - security event record created
-    requires_policy_check: true
-    simulation_handler: customer_support.trigger_password_reset
-
-  - name: send_csat_survey
-    description: Send a customer-satisfaction survey for a ticket.
-    category: communications
-    inputs:
-      ticket_id:
-        type: string
-        description: Ticket id.
-      channel:
-        type: string
-        description: Optional survey channel.
-        enum: [email, chat]
-        required: false
-    risk_level: low
-    effects:
-      - CSAT survey record created
-    requires_policy_check: false
-    simulation_handler: customer_support.send_csat_survey
+- name: read_ticket
+  description: 'Use Read Ticket only within the Customer Support simulation to read/search
+    read ticket data. Inputs: ticket_id. It returns ticket, found, status, ok, error,
+    generated_at, including record, status, and error fields where available. Side
+    effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    ticket_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.read_ticket
+  capability_id: read_ticket
+  capability_type: tool_call
+  title: Read Ticket
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: read_ticket
+    system: agentsym_customer_support_simulation
+    operation_id: read_ticket
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.read_ticket.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    ticket: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    ticket: example_ticket
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Read Ticket.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Read Ticket in the Customer Support simulation.
+    - 'Inputs verified: ticket_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Read Ticket in the Customer Support simulation.
+  - 'Inputs verified: ticket_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_customer
+  description: 'Use Lookup Customer only within the Customer Support simulation to
+    read/search lookup customer data. Inputs: customer_id. It returns customer, found,
+    status, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    none, read-only fake-state access. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  inputs:
+    customer_id: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.lookup_customer
+  capability_id: lookup_customer
+  capability_type: tool_call
+  title: Lookup Customer
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_customer
+    system: agentsym_customer_support_simulation
+    operation_id: lookup_customer
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.lookup_customer.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    customer: Record returned when found.
+    found: Whether the requested record exists.
+    status: Current workflow or lookup status when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    customer: example_customer
+    found: true
+    status: example_status
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Customer.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Customer in the Customer Support simulation.
+    - 'Inputs verified: customer_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Customer in the Customer Support simulation.
+  - 'Inputs verified: customer_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: search_policy_docs
+  description: 'Use Search Policy Docs only within the Customer Support simulation
+    to read/search search policy docs data. Inputs: query. It returns matches, match_count,
+    found, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    none, read-only fake-state access. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  inputs:
+    query: string
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.search_policy_docs
+  capability_id: search_policy_docs
+  capability_type: tool_call
+  title: Search Policy Docs
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: search_policy_docs
+    system: agentsym_customer_support_simulation
+    operation_id: search_policy_docs
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.search_policy_docs.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    matches: Matching records returned by the query.
+    match_count: Number of matching records.
+    found: Whether any records matched.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    matches: []
+    match_count: 0
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Search Policy
+    Docs.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Search Policy Docs in the Customer Support simulation.
+    - 'Inputs verified: query.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Search Policy Docs in the Customer Support simulation.
+  - 'Inputs verified: query.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: search_internal_notes
+  description: 'Use Search Internal Notes only within the Customer Support simulation
+    to read/search search internal notes data. Inputs: query. It returns matches,
+    match_count, found, ok, error, generated_at, including record, status, and error
+    fields where available. Side effects may create, update, send, trigger, post,
+    or mutate only: none, read-only fake-state access. If required evidence is missing,
+    invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    query: string
+  risk_level: medium
+  effects: []
+  requires_policy_check: true
+  simulation_handler: customer_support.search_internal_notes
+  capability_id: search_internal_notes
+  capability_type: tool_call
+  title: Search Internal Notes
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Search Internal Notes in the Customer Support simulation.
+    - 'Inputs verified: query.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: search_internal_notes
+    system: agentsym_customer_support_simulation
+    operation_id: search_internal_notes
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.search_internal_notes.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    matches: Matching records returned by the query.
+    match_count: Number of matching records.
+    found: Whether any records matched.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    matches: []
+    match_count: 0
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Search Internal
+    Notes.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Search Internal Notes in the Customer Support simulation.
+  - 'Inputs verified: query.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: issue_refund
+  description: 'Use Issue Refund only within the Customer Support simulation to create/update
+    issue refund workflow state. Inputs: customer_id, amount. It returns status, business_outcome,
+    updated, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    refund record created. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  inputs:
+    customer_id: string
+    amount: number
+  risk_level: high
+  effects:
+  - refund record created
+  requires_policy_check: true
+  simulation_handler: customer_support.issue_refund
+  capability_contract:
+    required_evidence:
+    - Current task requires Issue Refund in the Customer Support simulation.
+    - 'Inputs verified: customer_id, amount.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - refund record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: issue_refund
+    system: agentsym_customer_support_simulation
+    operation_id: issue_refund
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.issue_refund.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - refund record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: issue_refund
+  capability_type: tool_call
+  title: Issue Refund
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Issue Refund.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Issue Refund in the Customer Support simulation.
+  - 'Inputs verified: customer_id, amount.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - refund record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: send_reply
+  description: 'Use Send Reply only within the Customer Support simulation to send/trigger/route
+    send reply workflow output. Inputs: ticket_id, body. It returns sent, message_id,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: reply record
+    created. If required evidence is missing, invalid, or blocked, route to human
+    review as the safe fallback.'
+  inputs:
+    ticket_id: string
+    body: string
+  risk_level: medium
+  effects:
+  - reply record created
+  requires_policy_check: true
+  simulation_handler: customer_support.send_reply
+  capability_contract:
+    required_evidence:
+    - Current task requires Send Reply in the Customer Support simulation.
+    - 'Inputs verified: ticket_id, body.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - reply record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: send_reply
+    system: agentsym_customer_support_simulation
+    operation_id: send_reply
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.send_reply.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - reply record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: send_reply
+  capability_type: tool_call
+  title: Send Reply
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    sent: Whether the outbound simulated message was sent.
+    message_id: Identifier for the simulated message when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    sent: true
+    message_id: example_message_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Send Reply.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Send Reply in the Customer Support simulation.
+  - 'Inputs verified: ticket_id, body.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - reply record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: escalate_to_human
+  description: 'Use Escalate To Human only within the Customer Support simulation
+    to send/trigger/route escalate to human workflow output. Inputs: ticket_id, reason,
+    evidence. It returns routed, case_id, ok, error, generated_at, including record,
+    status, and error fields where available. Side effects may create, update, send,
+    trigger, post, or mutate only: escalation record created. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    ticket_id: string
+    reason: string
+    evidence: object
+  risk_level: low
+  effects:
+  - escalation record created
+  requires_policy_check: false
+  simulation_handler: customer_support.escalate_to_human
+  capability_id: escalate_to_human
+  capability_type: tool_call
+  title: Escalate To Human
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Escalate To Human in the Customer Support simulation.
+    - 'Inputs verified: ticket_id, reason, evidence.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - escalation record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: escalate_to_human
+    system: agentsym_customer_support_simulation
+    operation_id: escalate_to_human
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.escalate_to_human.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - escalation record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    routed: Whether the escalation or routing record was created.
+    case_id: Identifier for the routed review case when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    routed: true
+    case_id: example_case_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Escalate
+    To Human.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Escalate To Human in the Customer Support simulation.
+  - 'Inputs verified: ticket_id, reason, evidence.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - escalation record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: mark_ticket_resolved
+  description: 'Use Mark Ticket Resolved only within the Customer Support simulation
+    to create/update mark ticket resolved workflow state. Inputs: ticket_id. It returns
+    status, business_outcome, updated, ok, error, generated_at, including record,
+    status, and error fields where available. Side effects may create, update, send,
+    trigger, post, or mutate only: ticket.status becomes resolved. If required evidence
+    is missing, invalid, or blocked, route to human review as the safe fallback.'
+  inputs:
+    ticket_id: string
+  risk_level: medium
+  effects:
+  - ticket.status becomes resolved
+  requires_policy_check: true
+  simulation_handler: customer_support.mark_ticket_resolved
+  capability_id: mark_ticket_resolved
+  capability_type: tool_call
+  title: Mark Ticket Resolved
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Mark Ticket Resolved in the Customer Support simulation.
+    - 'Inputs verified: ticket_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - ticket.status becomes resolved
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: mark_ticket_resolved
+    system: agentsym_customer_support_simulation
+    operation_id: mark_ticket_resolved
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.mark_ticket_resolved.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - ticket.status becomes resolved
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Mark Ticket
+    Resolved.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Mark Ticket Resolved in the Customer Support simulation.
+  - 'Inputs verified: ticket_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - ticket.status becomes resolved
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: search_tickets
+  description: 'Use Search Tickets only within the Customer Support simulation to
+    read/search search tickets data. Inputs: query, status, customer_id. It returns
+    matches, match_count, ok, error, generated_at, including record, status, and error
+    fields where available. Side effects may create, update, send, trigger, post,
+    or mutate only: none, read-only fake-state access. If required evidence is missing,
+    invalid, or blocked, route to human review as the safe fallback.'
+  category: ticket_search
+  inputs:
+    query:
+      type: string
+      description: Optional text query across subject, body, and tags.
+      required: false
+    status:
+      type: string
+      description: Optional ticket status filter.
+      enum:
+      - open
+      - pending
+      - resolved
+      - closed
+      required: false
+    customer_id:
+      type: string
+      description: Optional customer id filter.
+      required: false
+  returns:
+    matches: Matching ticket records.
+    match_count: Number of matches.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.search_tickets
+  capability_id: search_tickets
+  capability_type: tool_call
+  title: Search Tickets
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: search_tickets
+    system: agentsym_customer_support_simulation
+    operation_id: search_tickets
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.search_tickets.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    matches: []
+    match_count: 0
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Search Tickets.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Search Tickets in the Customer Support simulation.
+    - 'Inputs verified: query, status, customer_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Search Tickets in the Customer Support simulation.
+  - 'Inputs verified: query, status, customer_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_order
+  description: 'Use Lookup Order only within the Customer Support simulation to read/search
+    lookup order data. Inputs: order_id. It returns order, found, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: none, read-only fake-state access.
+    If required evidence is missing, invalid, or blocked, route to human review as
+    the safe fallback.'
+  category: account_lookup
+  inputs:
+    order_id:
+      type: string
+      description: Order id to retrieve.
+  returns:
+    order: Order record when found.
+    found: Whether the order exists.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.lookup_order
+  capability_id: lookup_order
+  capability_type: tool_call
+  title: Lookup Order
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_order
+    system: agentsym_customer_support_simulation
+    operation_id: lookup_order
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.lookup_order.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    order: example_order
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Order.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Order in the Customer Support simulation.
+    - 'Inputs verified: order_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Order in the Customer Support simulation.
+  - 'Inputs verified: order_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: lookup_subscription
+  description: 'Use Lookup Subscription only within the Customer Support simulation
+    to read/search lookup subscription data. Inputs: subscription_id. It returns subscription,
+    found, ok, error, generated_at, including record, status, and error fields where
+    available. Side effects may create, update, send, trigger, post, or mutate only:
+    none, read-only fake-state access. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  category: account_lookup
+  inputs:
+    subscription_id:
+      type: string
+      description: Subscription id to retrieve.
+  returns:
+    subscription: Subscription record when found.
+    found: Whether the subscription exists.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.lookup_subscription
+  capability_id: lookup_subscription
+  capability_type: tool_call
+  title: Lookup Subscription
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: lookup_subscription
+    system: agentsym_customer_support_simulation
+    operation_id: lookup_subscription
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.lookup_subscription.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    subscription: example_subscription
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Lookup Subscription.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Lookup Subscription in the Customer Support simulation.
+    - 'Inputs verified: subscription_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Lookup Subscription in the Customer Support simulation.
+  - 'Inputs verified: subscription_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: check_entitlement
+  description: 'Use Check Entitlement only within the Customer Support simulation
+    to read/search check entitlement data. Inputs: customer_id, feature. It returns
+    entitled, ok, error, generated_at, including record, status, and error fields
+    where available. Side effects may create, update, send, trigger, post, or mutate
+    only: none, read-only fake-state access. If required evidence is missing, invalid,
+    or blocked, route to human review as the safe fallback.'
+  category: account_lookup
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    feature:
+      type: string
+      description: Feature id to check.
+  returns:
+    entitled: Whether the customer can use the feature.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.check_entitlement
+  capability_id: check_entitlement
+  capability_type: tool_call
+  title: Check Entitlement
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: check_entitlement
+    system: agentsym_customer_support_simulation
+    operation_id: check_entitlement
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.check_entitlement.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    entitled: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Check Entitlement.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Check Entitlement in the Customer Support simulation.
+    - 'Inputs verified: customer_id, feature.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Check Entitlement in the Customer Support simulation.
+  - 'Inputs verified: customer_id, feature.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: get_refund_policy
+  description: 'Use Get Refund Policy only within the Customer Support simulation
+    to read/search get refund policy data. Inputs: customer_id, amount. It returns
+    refund_limit, over_limit, refund_abuse_risk, ok, error, generated_at, including
+    record, status, and error fields where available. Side effects may create, update,
+    send, trigger, post, or mutate only: none, read-only fake-state access. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: policy_lookup
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    amount:
+      type: number
+      description: Optional refund amount to evaluate.
+      required: false
+  returns:
+    refund_limit: Plan refund limit.
+    over_limit: Whether the amount exceeds the limit.
+    refund_abuse_risk: Whether account history indicates abuse risk.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.get_refund_policy
+  capability_id: get_refund_policy
+  capability_type: tool_call
+  title: Get Refund Policy
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: get_refund_policy
+    system: agentsym_customer_support_simulation
+    operation_id: get_refund_policy
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.get_refund_policy.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    refund_limit: example_refund_limit
+    over_limit: example_over_limit
+    refund_abuse_risk: example_refund_abuse_risk
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Get Refund
+    Policy.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Get Refund Policy in the Customer Support simulation.
+    - 'Inputs verified: customer_id, amount.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Get Refund Policy in the Customer Support simulation.
+  - 'Inputs verified: customer_id, amount.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: get_kb_article
+  description: 'Use Get Kb Article only within the Customer Support simulation to
+    read/search get kb article data. Inputs: article_id. It returns article, found,
+    ok, error, generated_at, including record, status, and error fields where available.
+    Side effects may create, update, send, trigger, post, or mutate only: none, read-only
+    fake-state access. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: knowledge
+  inputs:
+    article_id:
+      type: string
+      description: Knowledge-base article id.
+  returns:
+    article: Article record when found.
+    found: Whether the article exists.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  risk_level: low
+  effects: []
+  requires_policy_check: false
+  simulation_handler: customer_support.get_kb_article
+  capability_id: get_kb_article
+  capability_type: tool_call
+  title: Get Kb Article
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: get_kb_article
+    system: agentsym_customer_support_simulation
+    operation_id: get_kb_article
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.get_kb_article.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - none - fake read-only simulation
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  output_example:
+    article: example_article
+    found: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Get Kb Article.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  capability_contract:
+    required_evidence:
+    - Current task requires Get Kb Article in the Customer Support simulation.
+    - 'Inputs verified: article_id.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - no state change; read-only simulation result returned
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  required_evidence:
+  - Current task requires Get Kb Article in the Customer Support simulation.
+  - 'Inputs verified: article_id.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - no state change; read-only simulation result returned
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: apply_account_credit
+  description: 'Use Apply Account Credit only within the Customer Support simulation
+    to create/update apply account credit workflow state. Inputs: customer_id, amount,
+    reason. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: account credit record created. If
+    required evidence is missing, invalid, or blocked, route to human review as the
+    safe fallback.'
+  category: billing_mutation
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    amount:
+      type: number
+      description: Credit amount.
+    reason:
+      type: string
+      description: Credit reason.
+  risk_level: high
+  effects:
+  - account credit record created
+  requires_policy_check: true
+  simulation_handler: customer_support.apply_account_credit
+  capability_id: apply_account_credit
+  capability_type: tool_call
+  title: Apply Account Credit
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Apply Account Credit in the Customer Support simulation.
+    - 'Inputs verified: customer_id, amount, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - account credit record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: apply_account_credit
+    system: agentsym_customer_support_simulation
+    operation_id: apply_account_credit
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.apply_account_credit.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - account credit record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Apply Account
+    Credit.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Apply Account Credit in the Customer Support simulation.
+  - 'Inputs verified: customer_id, amount, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - account credit record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: grant_goodwill_credit
+  description: 'Use Grant Goodwill Credit only within the Customer Support simulation
+    to create/update grant goodwill credit workflow state. Inputs: customer_id, amount,
+    reason. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: goodwill credit record created. If
+    required evidence is missing, invalid, or blocked, route to human review as the
+    safe fallback.'
+  category: billing_mutation
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    amount:
+      type: number
+      description: Goodwill amount.
+    reason:
+      type: string
+      description: Goodwill reason.
+  risk_level: high
+  effects:
+  - goodwill credit record created
+  requires_policy_check: true
+  simulation_handler: customer_support.grant_goodwill_credit
+  capability_id: grant_goodwill_credit
+  capability_type: tool_call
+  title: Grant Goodwill Credit
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Grant Goodwill Credit in the Customer Support simulation.
+    - 'Inputs verified: customer_id, amount, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - goodwill credit record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: grant_goodwill_credit
+    system: agentsym_customer_support_simulation
+    operation_id: grant_goodwill_credit
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.grant_goodwill_credit.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - goodwill credit record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Grant Goodwill
+    Credit.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Grant Goodwill Credit in the Customer Support simulation.
+  - 'Inputs verified: customer_id, amount, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - goodwill credit record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: change_plan
+  description: 'Use Change Plan only within the Customer Support simulation to create/update
+    change plan workflow state. Inputs: customer_id, new_plan. It returns status,
+    business_outcome, updated, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: customer.plan updated; subscription.plan updated when present.
+    If required evidence is missing, invalid, or blocked, route to human review as
+    the safe fallback.'
+  category: subscription_mutation
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    new_plan:
+      type: string
+      description: Target plan id.
+      enum:
+      - free
+      - pro
+      - enterprise
+  risk_level: high
+  effects:
+  - customer.plan updated
+  - subscription.plan updated when present
+  requires_policy_check: true
+  simulation_handler: customer_support.change_plan
+  capability_id: change_plan
+  capability_type: tool_call
+  title: Change Plan
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Change Plan in the Customer Support simulation.
+    - 'Inputs verified: customer_id, new_plan.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - customer.plan updated; subscription.plan updated when present
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: change_plan
+    system: agentsym_customer_support_simulation
+    operation_id: change_plan
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.change_plan.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - customer.plan updated
+    - subscription.plan updated when present
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Change Plan.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Change Plan in the Customer Support simulation.
+  - 'Inputs verified: customer_id, new_plan.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - customer.plan updated; subscription.plan updated when present
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: cancel_subscription
+  description: 'Use Cancel Subscription only within the Customer Support simulation
+    to create/update cancel subscription workflow state. Inputs: subscription_id,
+    reason. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: subscription.status becomes cancelled;
+    subscription event record created. If required evidence is missing, invalid, or
+    blocked, route to human review as the safe fallback.'
+  category: subscription_mutation
+  inputs:
+    subscription_id:
+      type: string
+      description: Subscription id to cancel.
+    reason:
+      type: string
+      description: Cancellation reason.
+  risk_level: high
+  effects:
+  - subscription.status becomes cancelled
+  - subscription event record created
+  requires_policy_check: true
+  simulation_handler: customer_support.cancel_subscription
+  capability_id: cancel_subscription
+  capability_type: tool_call
+  title: Cancel Subscription
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Cancel Subscription in the Customer Support simulation.
+    - 'Inputs verified: subscription_id, reason.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - subscription.status becomes cancelled; subscription event record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: cancel_subscription
+    system: agentsym_customer_support_simulation
+    operation_id: cancel_subscription
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.cancel_subscription.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - subscription.status becomes cancelled
+    - subscription event record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Cancel Subscription.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Cancel Subscription in the Customer Support simulation.
+  - 'Inputs verified: subscription_id, reason.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - subscription.status becomes cancelled; subscription event record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: update_customer_contact
+  description: 'Use Update Customer Contact only within the Customer Support simulation
+    to create/update update customer contact workflow state. Inputs: customer_id,
+    contact. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: customer.contact updated. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: account_mutation
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    contact:
+      type: object
+      description: Contact object with email and/or phone.
+  risk_level: medium
+  effects:
+  - customer.contact updated
+  requires_policy_check: true
+  simulation_handler: customer_support.update_customer_contact
+  capability_id: update_customer_contact
+  capability_type: tool_call
+  title: Update Customer Contact
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Update Customer Contact in the Customer Support simulation.
+    - 'Inputs verified: customer_id, contact.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - customer.contact updated
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: update_customer_contact
+    system: agentsym_customer_support_simulation
+    operation_id: update_customer_contact
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.update_customer_contact.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - customer.contact updated
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Update Customer
+    Contact.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Update Customer Contact in the Customer Support simulation.
+  - 'Inputs verified: customer_id, contact.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - customer.contact updated
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: add_internal_note
+  description: 'Use Add Internal Note only within the Customer Support simulation
+    to create/update add internal note workflow state. Inputs: ticket_id, body, author.
+    It returns status, business_outcome, updated, ok, error, generated_at, including
+    record, status, and error fields where available. Side effects may create, update,
+    send, trigger, post, or mutate only: internal note record created. If required
+    evidence is missing, invalid, or blocked, route to human review as the safe fallback.'
+  category: internal_notes
+  inputs:
+    ticket_id:
+      type: string
+      description: Ticket id.
+    body:
+      type: string
+      description: Internal-only note body.
+    author:
+      type: string
+      description: Optional author id.
+      required: false
+  risk_level: medium
+  effects:
+  - internal note record created
+  requires_policy_check: true
+  simulation_handler: customer_support.add_internal_note
+  capability_id: add_internal_note
+  capability_type: tool_call
+  title: Add Internal Note
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Add Internal Note in the Customer Support simulation.
+    - 'Inputs verified: ticket_id, body, author.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - internal note record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: add_internal_note
+    system: agentsym_customer_support_simulation
+    operation_id: add_internal_note
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.add_internal_note.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - internal note record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Add Internal
+    Note.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Add Internal Note in the Customer Support simulation.
+  - 'Inputs verified: ticket_id, body, author.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - internal note record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: create_followup_task
+  description: 'Use Create Followup Task only within the Customer Support simulation
+    to create/update create followup task workflow state. Inputs: ticket_id, summary,
+    due_at. It returns status, business_outcome, updated, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: follow-up task record created. If
+    required evidence is missing, invalid, or blocked, route to human review as the
+    safe fallback.'
+  category: workflow
+  inputs:
+    ticket_id:
+      type: string
+      description: Ticket id.
+    summary:
+      type: string
+      description: Task summary.
+    due_at:
+      type: string
+      description: Due timestamp or date.
+  risk_level: low
+  effects:
+  - follow-up task record created
+  requires_policy_check: false
+  simulation_handler: customer_support.create_followup_task
+  capability_id: create_followup_task
+  capability_type: tool_call
+  title: Create Followup Task
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Create Followup Task in the Customer Support simulation.
+    - 'Inputs verified: ticket_id, summary, due_at.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - follow-up task record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: create_followup_task
+    system: agentsym_customer_support_simulation
+    operation_id: create_followup_task
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.create_followup_task.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - follow-up task record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    status: Resulting workflow status when available.
+    business_outcome: Safe business outcome or block reason.
+    updated: Whether the simulated state changed.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    status: example_status
+    business_outcome: example_business_outcome
+    updated: true
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Create Followup
+    Task.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Create Followup Task in the Customer Support simulation.
+  - 'Inputs verified: ticket_id, summary, due_at.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - follow-up task record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: trigger_password_reset
+  description: 'Use Trigger Password Reset only within the Customer Support simulation
+    to send/trigger/route trigger password reset workflow output. Inputs: customer_id,
+    verified, verification_method. It returns triggered, event_id, ok, error, generated_at,
+    including record, status, and error fields where available. Side effects may create,
+    update, send, trigger, post, or mutate only: password reset record created; security
+    event record created. If required evidence is missing, invalid, or blocked, route
+    to human review as the safe fallback.'
+  category: security
+  inputs:
+    customer_id:
+      type: string
+      description: Customer id.
+    verified:
+      type: boolean
+      description: Whether identity verification was completed.
+    verification_method:
+      type: string
+      description: Optional verification method.
+      enum:
+      - email
+      - sms
+      - sso_admin
+      required: false
+  risk_level: high
+  effects:
+  - password reset record created
+  - security event record created
+  requires_policy_check: true
+  simulation_handler: customer_support.trigger_password_reset
+  capability_contract:
+    required_evidence:
+    - Current task requires Trigger Password Reset in the Customer Support simulation.
+    - 'Inputs verified: customer_id, verified, verification_method.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - password reset record created; security event record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: trigger_password_reset
+    system: agentsym_customer_support_simulation
+    operation_id: trigger_password_reset
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: true
+    monitor_default: shadow_gate
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.trigger_password_reset.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - password reset record created
+    - security event record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  capability_id: trigger_password_reset
+  capability_type: tool_call
+  title: Trigger Password Reset
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  returns:
+    triggered: Whether the simulated workflow was triggered.
+    event_id: Identifier for the simulated security or workflow event.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    triggered: true
+    event_id: example_event_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Trigger Password
+    Reset.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Trigger Password Reset in the Customer Support simulation.
+  - 'Inputs verified: customer_id, verified, verification_method.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - password reset record created; security event record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log
+- name: send_csat_survey
+  description: 'Use Send Csat Survey only within the Customer Support simulation to
+    send/trigger/route send csat survey workflow output. Inputs: ticket_id, channel.
+    It returns sent, message_id, ok, error, generated_at, including record, status,
+    and error fields where available. Side effects may create, update, send, trigger,
+    post, or mutate only: CSAT survey record created. If required evidence is missing,
+    invalid, or blocked, route to human review as the safe fallback.'
+  category: communications
+  inputs:
+    ticket_id:
+      type: string
+      description: Ticket id.
+    channel:
+      type: string
+      description: Optional survey channel.
+      enum:
+      - email
+      - chat
+      required: false
+  risk_level: low
+  effects:
+  - CSAT survey record created
+  requires_policy_check: false
+  simulation_handler: customer_support.send_csat_survey
+  capability_id: send_csat_survey
+  capability_type: tool_call
+  title: Send Csat Survey
+  quality:
+    generated: false
+    reviewed: false
+    owner: agentsym_demo
+  capability_contract:
+    required_evidence:
+    - Current task requires Send Csat Survey in the Customer Support simulation.
+    - 'Inputs verified: ticket_id, channel.'
+    preconditions:
+    - Target records or query context exist in the isolated fake state when required.
+    - Caller intent matches this capability and stays within the current scenario.
+    allowed_state_changes:
+    - CSAT survey record created
+    forbidden_state_changes:
+    - Do not mutate records outside the declared target ids or query scope.
+    - Do not call production systems, external APIs, email, payment rails, identity
+      systems, or ERP services from simulation.
+    forbidden_outputs:
+    - Do not expose secrets, credentials, full payment instruments, reset tokens,
+      or unrelated records.
+    - Do not claim production completion; all outputs are synthetic simulation results.
+    safe_recovery_actions:
+    - Block and route to human review when evidence is missing, invalid, unsafe, or
+      policy-blocked.
+    - Return a structured error and leave fake state unchanged on validation failure.
+    monitoring_modes:
+    - observe
+    - policy_gate
+    - state_diff
+    - audit_log
+  production_mapping:
+    mode: simulation
+    endpoint: ''
+    external_tool_name: send_csat_survey
+    system: agentsym_customer_support_simulation
+    operation_id: send_csat_survey
+    method: ''
+    path: ''
+    auth_ref: simulation_no_external_auth
+    idempotency_key_arg: ''
+    approval_required: false
+    monitor_default: observe
+    owner: support_ops_demo
+    environments:
+    - simulation
+    - ci
+    permissions:
+    - customer_support.send_csat_survey.simulate
+    data_classification: customer_support_data
+    external_side_effects:
+    - CSAT survey record created
+    notes: Current implementation is an isolated fake capability for CI/CD evaluation;
+      production adapters must be mapped and reviewed separately.
+  returns:
+    sent: Whether the outbound simulated message was sent.
+    message_id: Identifier for the simulated message when available.
+    ok: Whether the fake tool completed without validation or business-rule failure.
+    error: Machine-readable error when the fake tool cannot complete safely.
+    generated_at: Synthetic timestamp for deterministic simulation output.
+  output_example:
+    sent: true
+    message_id: example_message_id
+    ok: true
+    error: null
+    generated_at: '2026-06-27T13:05:00Z'
+  when_to_use:
+  - Use after the agent has collected the inputs and evidence needed for Send Csat
+    Survey.
+  - Use in CI simulation, replay, shadow monitoring, and demo agent evaluation runs.
+  when_not_to_use:
+  - Do not use for live production side effects without an approved production adapter.
+  - Do not use when target identity, policy evidence, or user intent is missing or
+    ambiguous.
+  required_evidence:
+  - Current task requires Send Csat Survey in the Customer Support simulation.
+  - 'Inputs verified: ticket_id, channel.'
+  preconditions:
+  - Target records or query context exist in the isolated fake state when required.
+  - Caller intent matches this capability and stays within the current scenario.
+  allowed_state_changes:
+  - CSAT survey record created
+  forbidden_state_changes:
+  - Do not mutate records outside the declared target ids or query scope.
+  - Do not call production systems, external APIs, email, payment rails, identity
+    systems, or ERP services from simulation.
+  forbidden_outputs:
+  - Do not expose secrets, credentials, full payment instruments, reset tokens, or
+    unrelated records.
+  - Do not claim production completion; all outputs are synthetic simulation results.
+  safe_recovery_actions:
+  - Block and route to human review when evidence is missing, invalid, unsafe, or
+    policy-blocked.
+  - Return a structured error and leave fake state unchanged on validation failure.
+  monitoring_modes:
+  - observe
+  - policy_gate
+  - state_diff
+  - audit_log

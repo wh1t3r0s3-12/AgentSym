@@ -5,13 +5,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import domain_loader
+import capability_coverage
+import handler_generation
 import replay
 import run_orchestrator
+import tool_importers
 import tool_gateway
 import tool_registry
 from adapters import backend_mode as get_backend_modes
 from adapters import probe_adapter
 from models import ScorecardResult
+from scripts import generate_toolspec
 
 app = FastAPI(title="AgentSym", version="0.1.0")
 
@@ -63,6 +67,171 @@ def get_tools_schema(domain_id: str, format: str = "openai"):
         return tool_registry.export_schema(domain_id, format)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/domains/{domain_id}/capabilities")
+def get_capabilities(domain_id: str):
+    """CapabilitySpec-compatible registry metadata for UI and external agents."""
+    if domain_loader.get_domain(domain_id) is None:
+        raise HTTPException(status_code=404, detail="domain_not_found")
+    return tool_registry.list_tools(domain_id)
+
+
+@app.get("/domains/{domain_id}/capabilities/contracts")
+def get_capability_contracts(domain_id: str):
+    """Full internal contract export for deploy gates and production monitor."""
+    if domain_loader.get_domain(domain_id) is None:
+        raise HTTPException(status_code=404, detail="domain_not_found")
+    return tool_registry.export_schema(domain_id, "agentsym_contract")
+
+
+@app.get("/domains/{domain_id}/capabilities/coverage")
+def get_capabilities_coverage(domain_id: str):
+    """Capability-pack coverage report in the PB coverage shape."""
+    return get_capability_coverage(domain_id)
+
+
+@app.get("/domains/{domain_id}/capability-coverage")
+def get_capability_coverage(domain_id: str):
+    """Capability-pack coverage report for contracts, handlers, and scenarios."""
+    if domain_loader.get_domain(domain_id) is None:
+        raise HTTPException(status_code=404, detail="domain_not_found")
+    return capability_coverage.build_capability_coverage(domain_id)
+
+
+class ToolSpecImportRequest(BaseModel):
+    format: str
+    pack: str
+    payload: Any
+    description: str = ""
+
+
+@app.post("/toolspecs/import")
+def import_toolspecs(request: ToolSpecImportRequest):
+    """Import OpenAPI, MCP, or OpenAI tool schemas without live API calls."""
+    fmt = request.format.strip().lower()
+    description = request.description or f"Imported from {fmt}."
+    try:
+        if fmt == "openapi":
+            data = tool_importers.import_openapi(request.payload, request.pack, description)
+        elif fmt == "mcp":
+            data = tool_importers.import_mcp_tools(request.payload, request.pack, description)
+        elif fmt in {"openai", "openai_tools"}:
+            data = tool_importers.import_openai_tools(request.payload, request.pack, description)
+        else:
+            raise ValueError(f"unsupported_import_format: {request.format}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "pack_id": data.get("domain_id", request.pack),
+        "toolspec": data,
+        "yaml": tool_importers.render_imported_toolspec_yaml(data),
+    }
+
+
+class CapabilityPackGenerateRequest(BaseModel):
+    domain: str
+    description: str = ""
+    write_files: bool = False
+    output_dir: str | None = None
+    force: bool = False
+    smart_handlers: bool = False
+
+
+class HandlerGenerateRequest(BaseModel):
+    write_files: bool = False
+    output_dir: str | None = None
+    force: bool = False
+
+
+@app.post("/capability-packs/generate")
+def generate_capability_pack(request: CapabilityPackGenerateRequest):
+    """Generate a natural-language capability-pack skeleton.
+
+    By default this is a side-effect-free preview. Set write_files=true to write
+    the generated pack artifacts to disk.
+    """
+    data = generate_toolspec._draft_to_yaml_data(request.domain, request.description)
+    if request.write_files:
+        try:
+            written = generate_toolspec.generate_capability_pack(
+                request.domain,
+                request.description,
+                output_dir=request.output_dir,
+                data=data,
+                force=request.force,
+                smart_handlers=request.smart_handlers,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "pack_id": data["domain_id"],
+            "toolspec": data,
+            "written_files": [str(path) for path in written],
+        }
+    handler_spec = None
+    if request.smart_handlers:
+        try:
+            handler_spec = handler_generation.build_smart_handler_artifacts(
+                data["domain_id"],
+                list(data.get("tools") or []),
+                request.description,
+            ).handler_spec_yaml
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "pack_id": data["domain_id"],
+        "toolspec": data,
+        "yaml": generate_toolspec.render_toolspec_yaml(request.domain, request.description),
+        "smart_handlers": request.smart_handlers,
+        "handler_spec": handler_spec,
+    }
+
+
+@app.post("/capability-packs/{pack_id}/generate-handlers")
+def generate_capability_handlers(pack_id: str, request: HandlerGenerateRequest):
+    """Generate HandlerSpec IR and compiled deterministic handlers for a pack."""
+    tools = tool_registry.list_tools(pack_id)
+    if not tools:
+        raise HTTPException(status_code=404, detail="pack_not_found")
+    try:
+        artifacts = handler_generation.build_smart_handler_artifacts(pack_id, tools)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if request.write_files:
+        from pathlib import Path
+
+        root = Path(request.output_dir) if request.output_dir else Path(".")
+        files = {
+            root / "capability_packs" / pack_id / "handler_spec.yaml": artifacts.handler_spec_yaml,
+            root / "tool_handlers" / f"{pack_id}.py": artifacts.handler_source,
+            root / "seed_data" / f"{pack_id}_seed.json": artifacts.seed_json,
+            root / "tests" / f"test_{pack_id}_tool_handlers.py": artifacts.handler_tests,
+            root / "tests" / f"test_{pack_id}_handler_contracts.py": artifacts.contract_tests,
+        }
+        written: list[str] = []
+        for path, content in files.items():
+            if path.exists() and not request.force:
+                raise HTTPException(status_code=400, detail=f"file_exists: {path}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            written.append(str(path))
+        return {"pack_id": pack_id, "written_files": written, "coverage": artifacts.coverage_report}
+    return {
+        "pack_id": pack_id,
+        "handler_spec": artifacts.handler_spec_yaml,
+        "handler_source": artifacts.handler_source,
+        "coverage": artifacts.coverage_report,
+    }
+
+
+@app.get("/capability-packs/{pack_id}/handler-coverage")
+def get_handler_coverage(pack_id: str, root: str = "."):
+    """Report generated smart-handler lint, placeholder, plan, and test coverage."""
+    try:
+        return handler_generation.build_generated_pack_handler_coverage(root, pack_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="generated_pack_not_found") from exc
 
 
 class ToolCallRequest(BaseModel):
