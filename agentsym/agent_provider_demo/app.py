@@ -248,7 +248,12 @@ def _openai_provider(context: dict[str, Any]) -> AgentStep:
             "format": {
                 "type": "json_schema",
                 "name": "agent_step",
-                "strict": True,
+                # AgentFlight tool args are domain-specific, so the generic
+                # provider cannot enumerate every possible key here. OpenAI
+                # strict structured outputs require additionalProperties=false
+                # for nested objects; use non-strict schema so args can carry
+                # the selected tool's native shape.
+                "strict": False,
                 "schema": {
                     "type": "object",
                     "additionalProperties": False,
