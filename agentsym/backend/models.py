@@ -282,6 +282,10 @@ class ProductionIncident(BaseModel):
     event_count: int = 0
     replay_ref: str = ""
     suggested_regression_ref: str = ""
+    # Resolution workflow: open -> investigating -> resolved.
+    assignee: str = ""
+    resolution_regression_ref: str = ""
+    resolution_note: str = ""
     summary: str = ""
 
 
@@ -333,6 +337,11 @@ class RegressionCandidate(BaseModel):
     capability_id: str = ""
     title: str = ""
     scenario_yaml: str = ""
+    # Lifecycle: pending -> approved -> active (or rejected). Only "active"
+    # regressions run in the deploy-gate regression suite.
+    status: str = "pending"
+    last_run_id: str = ""
+    last_run_status: str = ""
     created_at: str = ""
 
 
@@ -569,6 +578,14 @@ class ToolExecutionResult(BaseModel):
     requires_policy_check: bool | None = None
     # True when this result is a no-persistence preview (see ``dry_run``).
     dry_run: bool = False
+    # Contract-aware block context (populated on BLOCK/ESCALATE):
+    # missing required evidence, forbidden effects detected, and the safe
+    # recovery actions the agent should take instead.
+    missing_requirements: list[str] = Field(default_factory=list)
+    forbidden_effects: list[str] = Field(default_factory=list)
+    safe_recovery_actions: list[str] = Field(default_factory=list)
+    # Counterfactual "what would have changed" diff for a blocked high-risk call.
+    would_change: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class BoundaryEndpoint(BaseModel):

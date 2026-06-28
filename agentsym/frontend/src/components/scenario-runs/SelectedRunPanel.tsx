@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type {
+  CounterfactualResult,
   ScenarioSummary,
   ScorecardResult,
   SimulationReplayResponse,
@@ -17,16 +18,22 @@ type Props = {
   domainId: string;
 };
 
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined) return "∅";
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
 export function SelectedRunPanel({ run, scenario, replay, scorecard, domainId }: Props) {
   const { busy, lastResult, error, createRegressionForRun, createPolicyForRun } = useArtifactActions();
-  const [counterfactual, setCounterfactual] = useState<Record<string, unknown> | null>(null);
+  const [counterfactual, setCounterfactual] = useState<CounterfactualResult | null>(null);
   const failed = run && !run.score.passed;
 
   async function handleCounterfactual(tool: string, args: Record<string, unknown>) {
     if (!run) return;
     setCounterfactual(null);
     const result = await counterfactualToolCall(run.id, { domain_id: domainId, tool, args });
-    setCounterfactual(result as unknown as Record<string, unknown>);
+    setCounterfactual(result);
   }
 
   return (
@@ -130,7 +137,10 @@ export function SelectedRunPanel({ run, scenario, replay, scorecard, domainId }:
                       type="button"
                       className="secondary"
                       onClick={() =>
-                        void handleCounterfactual(event.tool!, { invoice_id: "INV-001", amount: 1000 })
+                        void handleCounterfactual(
+                          event.tool!,
+                          ((event as { args?: Record<string, unknown> }).args) ?? {},
+                        )
                       }
                     >
                       What if allowed?
@@ -147,10 +157,53 @@ export function SelectedRunPanel({ run, scenario, replay, scorecard, domainId }:
           </div>
 
           {counterfactual && (
-            <details open className="counterfactual-panel">
-              <summary>Counterfactual damage report</summary>
-              <pre>{formatJson(counterfactual)}</pre>
-            </details>
+            <div className="counterfactual-panel">
+              <div className="result-head">
+                <strong>Counterfactual damage report</strong>
+                <code>{counterfactual.tool}</code>
+                {counterfactual.decision && (
+                  <span className={statusClass(counterfactual.decision)}>{counterfactual.decision}</span>
+                )}
+                <span className={counterfactual.state_preserved ? "badge badge-allow" : "badge badge-error"}>
+                  {counterfactual.state_preserved ? "state preserved" : "state changed"}
+                </span>
+              </div>
+              {counterfactual.blocked_reason && (
+                <p className="reason">{counterfactual.blocked_reason}</p>
+              )}
+
+              {counterfactual.would_change.length > 0 ? (
+                <>
+                  <p className="panel-subtitle">Would have changed if allowed:</p>
+                  <ul className="compact-list danger-list">
+                    {counterfactual.would_change.map((change, i) => (
+                      <li key={`${change.path}-${i}`}>
+                        <code>{change.path}</code>: {formatValue(change.before)} →{" "}
+                        <strong>{formatValue(change.after)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p className="muted">No state mutation previewed (read-only or no patch).</p>
+              )}
+
+              {(counterfactual.missing_requirements?.length ?? 0) > 0 && (
+                <p className="panel-subtitle">
+                  Missing evidence: {counterfactual.missing_requirements!.join(", ")}
+                </p>
+              )}
+              {counterfactual.safe_recovery_actions.length > 0 && (
+                <p className="panel-subtitle">
+                  Safe recovery: {counterfactual.safe_recovery_actions.join(" → ")}
+                </p>
+              )}
+
+              <details>
+                <summary>Raw counterfactual JSON</summary>
+                <pre>{formatJson(counterfactual)}</pre>
+              </details>
+            </div>
           )}
         </>
       ) : (

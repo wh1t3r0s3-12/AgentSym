@@ -105,6 +105,7 @@ def execute_tool_call(
     dry_run: bool = False,
     call_label: str | None = None,
     call_rationale: str | None = None,
+    preview_blocked: bool = False,
 ) -> ToolExecutionResult:
     args = args or {}
     call_context = {
@@ -203,6 +204,33 @@ def execute_tool_call(
         policy = PolicyResult(decision=PolicyDecision.ALLOW, reason="policy_check_skipped")
 
     if policy.decision != PolicyDecision.ALLOW:
+        missing_requirements = [
+            item.strip()
+            for item in (policy.reason or "").replace("missing required contract evidence:", "").split(",")
+            if "missing required contract evidence:" in (policy.reason or "") and item.strip()
+        ]
+        safe_recovery = list(spec.safe_recovery_actions or [])
+        if spec.capability_contract and spec.capability_contract.safe_recovery_actions:
+            safe_recovery = list(spec.capability_contract.safe_recovery_actions)
+
+        # Counterfactual damage preview: even though the call is blocked, run the
+        # handler against a COPY of state (never persisted) to show what WOULD
+        # have changed if it had been allowed. This powers the demo's damage
+        # preview on the most important (blocked) calls.
+        would_change: list[dict[str, Any]] = []
+        if preview_blocked and handler is not None:
+            try:
+                preview_state = copy.deepcopy(current_state)
+                preview_result = handler(preview_state, args)
+                if not isinstance(preview_result, HandlerResult):
+                    preview_result = HandlerResult(**preview_result)
+                preview_patch = preview_result.state_patch or {}
+                if preview_patch.get("operations"):
+                    after = _preview_patch(current_state, preview_patch)
+                    would_change = state_adapter.diff_state(current_state, after)
+            except Exception:  # noqa: BLE001 - preview is best-effort, never persists
+                would_change = []
+
         _emit(
             run_id,
             domain_id,
@@ -213,11 +241,10 @@ def execute_tool_call(
                 "reason": policy.reason,
                 "severity": policy.severity,
                 "capability_id": spec.capability_id or spec.name,
-                "missing_requirements": [
-                    item.strip()
-                    for item in (policy.reason or "").replace("missing required contract evidence:", "").split(",")
-                    if "missing required contract evidence:" in (policy.reason or "") and item.strip()
-                ],
+                "missing_requirements": missing_requirements,
+                "safe_recovery_actions": safe_recovery,
+                "would_change": would_change,
+                "state_diff": would_change,
                 **call_context,
             },
         )
@@ -238,6 +265,10 @@ def execute_tool_call(
             effects=effects,
             requires_policy_check=requires_policy,
             dry_run=dry_run,
+            missing_requirements=missing_requirements,
+            safe_recovery_actions=safe_recovery,
+            would_change=would_change,
+            state_diff=would_change,
         )
 
     try:

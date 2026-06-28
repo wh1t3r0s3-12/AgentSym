@@ -46,6 +46,13 @@ def _clear_cicd_artifacts():
             conn.execute(f"DELETE FROM {table}")
 
 
+def _clear_activated_scenarios():
+    import domain_loader
+
+    # In-memory regression activations must not leak across tests.
+    domain_loader._ACTIVATED_SCENARIOS.clear()
+
+
 @pytest.fixture(autouse=True)
 def _clean_lane_state():
     import auth
@@ -57,9 +64,11 @@ def _clean_lane_state():
     probe_adapter.reset()
     policy_adapter.clear_policy_override()
     _clear_cicd_artifacts()
+    _clear_activated_scenarios()
     yield
     auth.set_current_tenant(auth.DEFAULT_TENANT)
     state_adapter.reset_all()
     probe_adapter.reset()
     policy_adapter.clear_policy_override()
     _clear_cicd_artifacts()
+    _clear_activated_scenarios()

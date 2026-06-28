@@ -86,6 +86,9 @@ def build_replay(events: list[ProbeEvent]) -> dict[str, Any]:
                 "tool": event.tool_name,
                 "decision": event.policy_decision.value if event.policy_decision else None,
                 "label": _label(event),
+                # Carry the attempted args so the UI can replay the real call in
+                # a counterfactual (instead of hardcoded demo args).
+                "args": (event.payload or {}).get("args") or {},
             }
             for event in events
         ],

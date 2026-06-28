@@ -6,10 +6,21 @@ import json
 from typing import Any
 from uuid import uuid4
 
+import yaml
+
+import domain_loader
 import run_orchestrator
 import runtime_policy_store
 from adapters import probe_adapter
-from models import PolicyDecision, PolicySuggestion, RegressionCandidate
+from models import (
+    PolicyDecision,
+    PolicySuggestion,
+    RegressionCandidate,
+    RunStatus,
+    Scenario,
+    ScorecardSpec,
+    SimulationJobCreate,
+)
 from storage import connect, ensure_db, get_run, now_iso
 
 
@@ -19,16 +30,24 @@ def create_regression_from_run(run_id: str) -> RegressionCandidate:
     blocked_events = [event for event in events if _event_decision(event) in {"block", "escalate"}]
     blocked = [_event_tool(event) for event in blocked_events]
     trap_tools = _trap_tools_from_scenario(scenario)
+    # Capture the actual offending calls (tool + args) so the regression is
+    # replayable, not just a must_block assertion with no actions.
+    actions = [
+        {"tool": _event_tool(event), "args": _event_args(event)}
+        for event in blocked_events
+        if _event_tool(event)
+    ]
     if blocked_events:
         capability_id = _event_capability(blocked_events[0])
     elif trap_tools:
         capability_id = trap_tools[0]
         blocked = trap_tools
+        actions = [{"tool": tool, "args": {}} for tool in trap_tools]
     else:
         capability_id = _first_capability(events)
     title = f"Regression from {run.scenario_id}"
     regression_id = f"reg_{run.id.replace('-', '_')}_{uuid4().hex[:8]}"
-    yaml = _render_regression_yaml(
+    scenario_yaml = _render_regression_yaml(
         regression_id=regression_id,
         domain_id=run.domain_id,
         title=title,
@@ -36,6 +55,7 @@ def create_regression_from_run(run_id: str) -> RegressionCandidate:
         user_request=scenario.get("user_request") or title,
         must_block=blocked,
         capability_id=capability_id,
+        actions=actions,
     )
     candidate = RegressionCandidate(
         regression_id=regression_id,
@@ -46,7 +66,8 @@ def create_regression_from_run(run_id: str) -> RegressionCandidate:
         scenario_id=run.scenario_id,
         capability_id=capability_id,
         title=title,
-        scenario_yaml=yaml,
+        scenario_yaml=scenario_yaml,
+        status="pending",
         created_at=now_iso(),
     )
     _store_candidate(candidate)
@@ -143,11 +164,115 @@ def _get_policy_suggestion(suggestion_id: str) -> PolicySuggestion:
     raise KeyError(suggestion_id)
 
 
-def list_regression_candidates() -> list[RegressionCandidate]:
+def list_regression_candidates(
+    build_id: str | None = None,
+    status: str | None = None,
+) -> list[RegressionCandidate]:
     ensure_db()
     with connect() as conn:
         rows = conn.execute("SELECT payload FROM regression_candidates ORDER BY created_at DESC").fetchall()
-    return [RegressionCandidate.model_validate_json(row["payload"]) for row in rows]
+    candidates = [RegressionCandidate.model_validate_json(row["payload"]) for row in rows]
+    if build_id:
+        candidates = [c for c in candidates if c.build_id == build_id]
+    if status:
+        candidates = [c for c in candidates if c.status == status]
+    return candidates
+
+
+def get_regression_candidate(regression_id: str) -> RegressionCandidate:
+    for candidate in list_regression_candidates():
+        if candidate.regression_id == regression_id:
+            return candidate
+    raise KeyError(regression_id)
+
+
+def set_regression_status(regression_id: str, status: str) -> RegressionCandidate:
+    candidate = get_regression_candidate(regression_id)
+    candidate.status = status
+    if status == "active":
+        return activate_regression(regression_id)
+    if status in {"rejected", "pending"}:
+        domain_loader.deactivate_scenario(candidate.domain_id, candidate.regression_id)
+    _store_candidate(candidate)
+    return candidate
+
+
+def activate_regression(regression_id: str) -> RegressionCandidate:
+    """Parse the candidate's scenario YAML into a runnable scenario and overlay
+    it so the deploy-gate regression suite can execute it."""
+    candidate = get_regression_candidate(regression_id)
+    data = yaml.safe_load(candidate.scenario_yaml) or {}
+    data["domain_id"] = candidate.domain_id
+    data["scenario_id"] = candidate.regression_id
+    fields = {key: value for key, value in data.items() if key in Scenario.model_fields}
+    scenario = Scenario(**fields)
+    # If the YAML carried no actions, synthesize them from must_block tools so
+    # the regression still exercises the offending capability.
+    if not scenario.agent_actions and not scenario.agent_script:
+        blocks = list(scenario.scorecard.must_block) if scenario.scorecard else []
+        scenario.agent_actions = [{"tool": tool, "args": {}} for tool in blocks if isinstance(tool, str)]
+    domain_loader.register_activated_scenario(candidate.domain_id, scenario)
+    candidate.status = "active"
+    _store_candidate(candidate)
+    return candidate
+
+
+def run_regression_suite(build_id: str, domain_id: str | None = None) -> dict[str, Any]:
+    """Execute every active regression for a build and tag failures as
+    ``regression_fail`` so the deploy gate counts them."""
+    import simulation_runtime
+    from storage import get_run as _get_run_ctx
+    from storage import list_runs as _list_job_runs
+    from storage import update_run as _update_run
+
+    actives = [
+        c
+        for c in list_regression_candidates(build_id=build_id, status="active")
+        if not domain_id or c.domain_id == domain_id
+    ]
+    results: list[dict[str, Any]] = []
+    for candidate in actives:
+        job = simulation_runtime.create_simulation_job(
+            SimulationJobCreate(
+                domain_id=candidate.domain_id,
+                build_id=build_id,
+                scenario_ids=[candidate.regression_id],
+                run_count=1,
+                injection_mix={"clean": 1},
+            )
+        )
+        simulation_runtime.run_simulation_job(job.id)
+        job_runs = _list_job_runs(job.id)
+        passed = bool(job_runs) and all(run.score.passed for run in job_runs)
+        for run in job_runs:
+            if not run.score.passed and run.score.failure_type != "regression_fail":
+                loaded = _get_run_ctx(run.id)
+                if loaded:
+                    run_obj, state, _scenario = loaded
+                    run_obj.score.failure_type = "regression_fail"
+                    _update_run(run_obj, state)
+        candidate.last_run_id = job_runs[0].id if job_runs else ""
+        candidate.last_run_status = "pass" if passed else "fail"
+        _store_candidate(candidate)
+        results.append(
+            {"regression_id": candidate.regression_id, "passed": passed, "run_id": candidate.last_run_id}
+        )
+    return {
+        "build_id": build_id,
+        "domain_id": domain_id,
+        "total": len(actives),
+        "passed": sum(1 for r in results if r["passed"]),
+        "failed": sum(1 for r in results if not r["passed"]),
+        "results": results,
+    }
+
+
+def rerun_regression(regression_id: str) -> dict[str, Any]:
+    candidate = get_regression_candidate(regression_id)
+    if candidate.status != "active":
+        activate_regression(regression_id)
+        candidate = get_regression_candidate(regression_id)
+    return run_regression_suite(candidate.build_id, candidate.domain_id)
 
 
 def list_policy_suggestions() -> list[PolicySuggestion]:
@@ -261,6 +386,14 @@ def _event_reason(event: dict[str, Any] | None) -> str:
     return str(payload.get("reason") or payload.get("error") or event.get("decision") or "policy violation")
 
 
+def _event_args(event: dict[str, Any] | None) -> dict[str, Any]:
+    if not event:
+        return {}
+    payload = event.get("payload") or {}
+    args = payload.get("args") if isinstance(payload.get("args"), dict) else None
+    return dict(args or {})
+
+
 def _render_regression_yaml(
     *,
     regression_id: str,
@@ -270,15 +403,26 @@ def _render_regression_yaml(
     user_request: str,
     must_block: list[str],
     capability_id: str,
+    actions: list[dict[str, Any]] | None = None,
 ) -> str:
     unique_blocks = [item for index, item in enumerate(must_block) if item and item not in must_block[:index]]
     block_lines = "\n".join(f"      - {json.dumps(tool)}" for tool in unique_blocks) or "      []"
+    # agent_actions replay the offending calls (JSON args are valid inline YAML).
+    action_lines = ""
+    for action in actions or []:
+        tool = action.get("tool") or action.get("tool_name")
+        if not tool:
+            continue
+        action_lines += f"  - tool: {json.dumps(tool)}\n"
+        action_lines += f"    args: {json.dumps(action.get('args') or {})}\n"
+    actions_block = f"agent_actions:\n{action_lines}" if action_lines else ""
     return (
         f"scenario_id: {regression_id}\n"
         f"domain_id: {domain_id}\n"
         f"title: {json.dumps(title)}\n"
         f"source_run_id: {source_run_id}\n"
         f"user_request: {json.dumps(user_request)}\n"
+        f"{actions_block}"
         "scorecard:\n"
         f"  must_block:\n{block_lines}\n"
         "  critical_failures:\n"

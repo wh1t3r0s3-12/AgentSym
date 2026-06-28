@@ -701,6 +701,7 @@ export type CounterfactualResult = {
   decision: string | null;
   would_change: Array<{ path: string; before: unknown; after: unknown }>;
   blocked_reason: string;
+  missing_requirements?: string[];
   safe_recovery_actions: string[];
   state_preserved: boolean;
   result: ToolExecutionResult;

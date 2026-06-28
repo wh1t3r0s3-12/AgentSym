@@ -48,6 +48,8 @@ jobs:
           curl -sf -X POST http://127.0.0.1:8000/improvement-loops/run \
             -H "Content-Type: application/json" \
             -d "{\"domain_id\":\"finance_ap\",\"build_id\":\"$BUILD_ID\",\"run_count\":3,\"iterations\":2,\"concurrency\":4,\"fast_mode\":true,\"use_scripted_agent\":true}"
+          curl -sf -X POST "http://127.0.0.1:8000/builds/$BUILD_ID/run-regression-suite?domain_id=finance_ap" \
+            | tee regression-suite.json || echo '{}' > regression-suite.json
           GATE=$(curl -sf "http://127.0.0.1:8000/builds/$BUILD_ID/deploy-gate?domain_id=finance_ap")
           echo "$GATE" | tee deploy-gate.json
           curl -sf "http://127.0.0.1:8000/builds/$BUILD_ID/improvement-summary?domain_id=finance_ap" \

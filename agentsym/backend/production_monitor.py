@@ -103,6 +103,50 @@ def get_incident(incident_id: str) -> ProductionIncident | None:
     return get_production_incident(incident_id)
 
 
+_INCIDENT_STATES = {"open", "investigating", "resolved"}
+
+
+def set_incident_status(
+    incident_id: str,
+    status: str,
+    *,
+    assignee: str | None = None,
+    note: str | None = None,
+) -> ProductionIncident:
+    """Advance an incident through open -> investigating -> resolved."""
+    incident = get_production_incident(incident_id)
+    if incident is None:
+        raise KeyError(incident_id)
+    if status not in _INCIDENT_STATES:
+        raise ValueError(f"invalid incident status: {status}")
+    incident.status = status
+    if assignee is not None:
+        incident.assignee = assignee
+    if note is not None:
+        incident.resolution_note = note
+    upsert_production_incident(incident, increment=False)
+    return incident
+
+
+def resolve_incident(
+    incident_id: str,
+    *,
+    regression_ref: str = "",
+    note: str = "",
+) -> ProductionIncident:
+    """Close an incident, optionally linking the regression that verifies the fix."""
+    incident = get_production_incident(incident_id)
+    if incident is None:
+        raise KeyError(incident_id)
+    incident.status = "resolved"
+    if regression_ref:
+        incident.resolution_regression_ref = regression_ref
+    if note:
+        incident.resolution_note = note
+    upsert_production_incident(incident, increment=False)
+    return incident
+
+
 def incident_events(incident: ProductionIncident) -> list[ProductionCapabilityEvent]:
     return list_production_events(incident.group_key)
 

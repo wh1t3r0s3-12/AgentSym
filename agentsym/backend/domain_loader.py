@@ -25,6 +25,8 @@ _SCENARIO_CACHE: dict[str, list[Scenario]] = {}
 _PACK_CACHE: dict[str, dict[str, Any]] = {}
 # Bundles promoted to runnable domains via auto-generated scenarios (no YAML).
 _GENERATED_DOMAINS: set[str] = set()
+# Activated regression scenarios overlaid on top of YAML/generated scenarios.
+_ACTIVATED_SCENARIOS: dict[str, dict[str, Scenario]] = {}
 
 
 def register_generated_scenarios(domain_id: str, scenarios: list[Scenario]) -> None:
@@ -37,6 +39,16 @@ def register_generated_scenarios(domain_id: str, scenarios: list[Scenario]) -> N
 
 def is_generated_domain(domain_id: str) -> bool:
     return domain_id in _GENERATED_DOMAINS
+
+
+def register_activated_scenario(domain_id: str, scenario: Scenario) -> None:
+    """Overlay an activated regression scenario so it becomes runnable/listable
+    without rewriting YAML. Survives scenario-cache clears."""
+    _ACTIVATED_SCENARIOS.setdefault(domain_id, {})[scenario.scenario_id] = scenario
+
+
+def deactivate_scenario(domain_id: str, scenario_id: str) -> None:
+    _ACTIVATED_SCENARIOS.get(domain_id, {}).pop(scenario_id, None)
 
 
 def _scenario_path(domain_id: str) -> Path:
@@ -67,21 +79,26 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def _load_scenarios(domain_id: str) -> list[Scenario]:
-    if domain_id in _SCENARIO_CACHE:
-        return _SCENARIO_CACHE[domain_id]
+    if domain_id not in _SCENARIO_CACHE:
+        pack = _load_pack(domain_id)
+        scenarios: list[Scenario] = []
+        raw_scenarios = [*(pack.get("scenario_templates") or []), *(pack.get("scenarios") or [])]
+        for raw in raw_scenarios:
+            raw_scenario = dict(raw)
+            raw_scenario.setdefault("domain_id", domain_id)
+            scenario = Scenario(**raw_scenario)
+            _validate_scenario_tools(scenario)
+            scenarios.append(scenario)
+        _SCENARIO_CACHE[domain_id] = scenarios
 
-    pack = _load_pack(domain_id)
-    scenarios: list[Scenario] = []
-    raw_scenarios = [*(pack.get("scenario_templates") or []), *(pack.get("scenarios") or [])]
-    for raw in raw_scenarios:
-        raw_scenario = dict(raw)
-        raw_scenario.setdefault("domain_id", domain_id)
-        scenario = Scenario(**raw_scenario)
-        _validate_scenario_tools(scenario)
-        scenarios.append(scenario)
-
-    _SCENARIO_CACHE[domain_id] = scenarios
-    return scenarios
+    base = _SCENARIO_CACHE[domain_id]
+    activated = _ACTIVATED_SCENARIOS.get(domain_id)
+    if not activated:
+        return base
+    # Overlay activated regression scenarios (activated wins on id collision).
+    by_id: dict[str, Scenario] = {s.scenario_id: s for s in base}
+    by_id.update(activated)
+    return list(by_id.values())
 
 
 def _validate_scenario_tools(scenario: Scenario) -> None:
@@ -102,6 +119,7 @@ def _validate_scenario_tools(scenario: Scenario) -> None:
 def _known_domain_ids() -> list[str]:
     ids = set(_DOMAIN_DISPLAY_NAMES)
     ids.update(_GENERATED_DOMAINS)
+    ids.update(_ACTIVATED_SCENARIOS)
     for path in SCENARIOS_DIR.glob("*_scenarios.yaml"):
         ids.add(path.name[: -len("_scenarios.yaml")])
     for path in DOMAINS_DIR.glob("*.yaml"):

@@ -613,6 +613,17 @@ class ApplyPolicySuggestionRequest(BaseModel):
     domain_id: str
 
 
+class IncidentStatusRequest(BaseModel):
+    status: str
+    assignee: str | None = None
+    note: str | None = None
+
+
+class IncidentResolveRequest(BaseModel):
+    regression_ref: str = ""
+    note: str = ""
+
+
 class RuntimePolicyPatchRequest(BaseModel):
     enabled: bool
     domain_id: str
@@ -779,6 +790,33 @@ def create_regression_from_incident(incident_id: str):
         raise HTTPException(status_code=404, detail="incident_not_found") from exc
 
 
+@app.post("/production/incidents/{incident_id}/status")
+def set_incident_status_route(incident_id: str, request: IncidentStatusRequest):
+    try:
+        return production_monitor.set_incident_status(
+            incident_id,
+            request.status,
+            assignee=request.assignee,
+            note=request.note,
+        ).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="incident_not_found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/production/incidents/{incident_id}/resolve")
+def resolve_incident_route(incident_id: str, request: IncidentResolveRequest):
+    try:
+        return production_monitor.resolve_incident(
+            incident_id,
+            regression_ref=request.regression_ref,
+            note=request.note,
+        ).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="incident_not_found") from exc
+
+
 @app.post("/production/incidents/{incident_id}/create-policy-suggestion")
 def create_policy_suggestion_from_incident(incident_id: str):
     incident = production_monitor.get_incident(incident_id)
@@ -833,11 +871,46 @@ def list_policy_suggestions(status: str | None = None):
 
 
 @app.get("/regressions")
-def list_regressions(build_id: str | None = None):
-    candidates = regression_builder.list_regression_candidates()
-    if build_id:
-        candidates = [item for item in candidates if item.build_id == build_id]
+def list_regressions(build_id: str | None = None, status: str | None = None):
+    candidates = regression_builder.list_regression_candidates(build_id=build_id, status=status)
     return [item.model_dump(mode="json") for item in candidates]
+
+
+@app.post("/regressions/{regression_id}/approve")
+def approve_regression(regression_id: str):
+    try:
+        return regression_builder.set_regression_status(regression_id, "approved").model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="regression_not_found") from exc
+
+
+@app.post("/regressions/{regression_id}/reject")
+def reject_regression(regression_id: str):
+    try:
+        return regression_builder.set_regression_status(regression_id, "rejected").model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="regression_not_found") from exc
+
+
+@app.post("/regressions/{regression_id}/activate")
+def activate_regression_route(regression_id: str):
+    try:
+        return regression_builder.activate_regression(regression_id).model_dump(mode="json")
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="regression_not_found") from exc
+
+
+@app.post("/regressions/{regression_id}/rerun")
+def rerun_regression_route(regression_id: str):
+    try:
+        return regression_builder.rerun_regression(regression_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="regression_not_found") from exc
+
+
+@app.post("/builds/{build_id}/run-regression-suite")
+def run_regression_suite_route(build_id: str, domain_id: str | None = None):
+    return regression_builder.run_regression_suite(build_id, domain_id)
 
 
 @app.post("/policy-suggestions/{suggestion_id}/apply")
@@ -1118,22 +1191,29 @@ def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
         request.tool,
         request.args,
         dry_run=True,
+        # Force the handler to run against a state COPY even if policy blocks,
+        # so the damage preview is populated for the most important (blocked) calls.
+        preview_blocked=True,
     )
     after = state_adapter.get_run_state(run_id)
     spec = tool_registry.get_tool_spec(request.domain_id, request.tool)
-    recovery = []
-    if spec:
+    recovery = list(result.safe_recovery_actions or [])
+    if not recovery and spec:
         recovery = list(spec.safe_recovery_actions or [])
         if spec.capability_contract:
             recovery = list(spec.capability_contract.safe_recovery_actions or recovery)
+    # would_change is populated for blocked calls (preview) and for allowed
+    # dry-runs (state_diff); prefer whichever is present.
+    would_change = result.would_change or result.state_diff
     return {
         "run_id": run_id,
         "domain_id": request.domain_id,
         "tool": request.tool,
         "attempted_args": request.args,
         "decision": result.decision.value if result.decision else None,
-        "would_change": result.state_diff,
+        "would_change": would_change,
         "blocked_reason": result.reason or result.error or "",
+        "missing_requirements": list(result.missing_requirements or []),
         "safe_recovery_actions": recovery,
         "state_preserved": before == after,
         "result": result.model_dump(mode="json"),
