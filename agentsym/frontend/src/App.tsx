@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import AgentImprovementLab from "./components/AgentImprovementLab";
 import ControlRoom from "./components/ControlRoom";
 import FakeAgentDemo from "./components/FakeAgentDemo";
+import JudgeDemo from "./components/JudgeDemo";
 import PolicyWorkbench from "./components/PolicyWorkbench";
 import ScenarioRunner from "./components/ScenarioRunner";
 import ToolBundleOnboard from "./components/ToolBundleOnboard";
@@ -9,6 +10,7 @@ import { buildHashRoute, parseHashRoute, type TabId } from "./navigation";
 import "./App.css";
 
 const TAB_IDS: TabId[] = [
+  "judge-demo",
   "agent-lab",
   "scenario-runs",
   "control-room",
@@ -18,7 +20,7 @@ const TAB_IDS: TabId[] = [
 ];
 
 function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("agent-lab");
+  const [activeTab, setActiveTab] = useState<TabId>("judge-demo");
   const [deepLink, setDeepLink] = useState<{ jobId?: string; runId?: string }>({});
 
   const syncFromHash = useCallback(() => {
@@ -46,6 +48,11 @@ function App() {
     setActiveTab("control-room");
   }
 
+  function openPolicyWorkbench() {
+    window.location.hash = buildHashRoute("policy-workbench");
+    setActiveTab("policy-workbench");
+  }
+
   function selectTab(tab: TabId) {
     window.location.hash = buildHashRoute(tab);
     setActiveTab(tab);
@@ -54,6 +61,13 @@ function App() {
   return (
     <main className="app">
       <nav className="tab-shell" aria-label="AgentSym demo tabs">
+        <button
+          type="button"
+          className={activeTab === "judge-demo" ? "tab active" : "tab"}
+          onClick={() => selectTab("judge-demo")}
+        >
+          Judge Demo
+        </button>
         <button
           type="button"
           className={activeTab === "agent-lab" ? "tab active" : "tab"}
@@ -98,6 +112,13 @@ function App() {
         </button>
       </nav>
 
+      {activeTab === "judge-demo" && (
+        <JudgeDemo
+          onOpenControlRoom={openControlRoom}
+          onOpenPolicyWorkbench={openPolicyWorkbench}
+          onOpenScenarioRuns={openScenarioRuns}
+        />
+      )}
       {activeTab === "agent-lab" && (
         <AgentImprovementLab
           onNavigateToScenarioRuns={openScenarioRuns}

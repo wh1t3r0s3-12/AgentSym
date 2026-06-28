@@ -13,9 +13,11 @@ import {
   fetchProductionIncidents,
   fetchScenarios,
   fetchTools,
+  resolveProductionIncident,
   runHackathonDemoLoop,
   runImprovementLoop,
   runDeployGate,
+  setProductionIncidentStatus,
   type AgentBuild,
   type CapabilityCoverageReport,
   type DeployGateDecision,
@@ -50,6 +52,9 @@ export default function ControlRoom({
   const [coverage, setCoverage] = useState<CapabilityCoverageReport | null>(null);
   const [incidents, setIncidents] = useState<ProductionIncident[]>([]);
   const [incidentReplay, setIncidentReplay] = useState<ProductionIncidentReplay | null>(null);
+  const [incidentAssignee, setIncidentAssignee] = useState("owner-demo");
+  const [incidentResolutionRef, setIncidentResolutionRef] = useState("reg-prod-fix");
+  const [incidentNote, setIncidentNote] = useState("Verified by regression replay.");
   const [mode, setMode] = useState("shadow_gate");
   const [toolName, setToolName] = useState("approve_payment");
   const [amount, setAmount] = useState(8400);
@@ -301,6 +306,38 @@ export default function ControlRoom({
   async function openIncidentReplay(incidentId: string) {
     await runAction("incident replay loaded", async () => {
       setIncidentReplay(await fetchProductionIncidentReplay(incidentId));
+    });
+  }
+
+  async function investigateIncident(incidentId: string) {
+    await runAction("incident marked investigating", async () => {
+      await setProductionIncidentStatus(incidentId, {
+        status: "investigating",
+        assignee: incidentAssignee,
+        note: incidentNote,
+      });
+      await loadIncidents();
+    });
+  }
+
+  async function resolveIncident(incidentId: string) {
+    await runAction("incident resolved", async () => {
+      await resolveProductionIncident(incidentId, {
+        regression_ref: incidentResolutionRef,
+        note: incidentNote,
+      });
+      await loadIncidents();
+    });
+  }
+
+  async function reopenIncident(incidentId: string) {
+    await runAction("incident reopened", async () => {
+      await setProductionIncidentStatus(incidentId, {
+        status: "open",
+        assignee: incidentAssignee,
+        note: incidentNote,
+      });
+      await loadIncidents();
     });
   }
 
@@ -697,6 +734,23 @@ export default function ControlRoom({
         </Panel>
 
         <Panel title="Incidents" meta={String(incidents.length)}>
+          <div className="incident-lifecycle-form">
+            <label>
+              Owner
+              <input value={incidentAssignee} onChange={(event) => setIncidentAssignee(event.target.value)} />
+            </label>
+            <label>
+              Regression
+              <input
+                value={incidentResolutionRef}
+                onChange={(event) => setIncidentResolutionRef(event.target.value)}
+              />
+            </label>
+            <label>
+              Note
+              <input value={incidentNote} onChange={(event) => setIncidentNote(event.target.value)} />
+            </label>
+          </div>
           <div className="incident-list">
             {incidents.slice(0, 8).map((incident) => (
               <article key={incident.incident_id} className="incident-item">
@@ -709,6 +763,14 @@ export default function ControlRoom({
                   <span className="muted">
                     {incident.violation_type} - {incident.event_count} event(s)
                   </span>
+                  {(incident.assignee || incident.resolution_regression_ref) && (
+                    <p className="incident-meta">
+                      {incident.assignee ? `Owner: ${incident.assignee}` : "Unassigned"}
+                      {incident.resolution_regression_ref
+                        ? ` / Fix: ${incident.resolution_regression_ref}`
+                        : ""}
+                    </p>
+                  )}
                 </div>
                 <div className="incident-actions">
                   <button
@@ -717,6 +779,13 @@ export default function ControlRoom({
                     disabled={busy}
                   >
                     Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void investigateIncident(incident.incident_id)}
+                    disabled={busy || incident.status === "investigating"}
+                  >
+                    Investigate
                   </button>
                   <button
                     type="button"
@@ -731,6 +800,20 @@ export default function ControlRoom({
                     disabled={artifactActions.busy}
                   >
                     Policy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void resolveIncident(incident.incident_id)}
+                    disabled={busy || incident.status === "resolved"}
+                  >
+                    Resolve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void reopenIncident(incident.incident_id)}
+                    disabled={busy || incident.status === "open"}
+                  >
+                    Reopen
                   </button>
                 </div>
               </article>

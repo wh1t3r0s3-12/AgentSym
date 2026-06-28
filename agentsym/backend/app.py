@@ -155,6 +155,101 @@ def improvement_lab_defaults():
     }
 
 
+@app.get("/demo/judge-rig")
+def judge_demo_rig():
+    """Describe the complete judge-facing demo surface.
+
+    The frontend uses this as the canonical checklist so the live demo covers
+    simulation, gate, production monitoring, incident lifecycle, policy review,
+    regression creation, and certification without depending on tribal memory.
+    """
+
+    return {
+        "title": "AgentSym judge demo rig",
+        "tagline": (
+            "Trust infrastructure for agents: prove they follow expectations before and after prod."
+        ),
+        "default_domain_id": "finance_ap",
+        "default_build_id": "judge-demo-finance",
+        "trust_proofs": [
+            {
+                "id": "expectations",
+                "label": "Expected behavior is explicit",
+                "evidence": "Capability contracts, scorecards, required evidence, and forbidden effects.",
+            },
+            {
+                "id": "simulation",
+                "label": "Behavior is tested before prod",
+                "evidence": "Scenario suites run risky tasks and record trace/state evidence.",
+            },
+            {
+                "id": "gate",
+                "label": "Release decisions have reasons",
+                "evidence": "Deploy gate returns blocked, review-needed, monitor-only, or certified with reasons.",
+            },
+            {
+                "id": "production",
+                "label": "Prod failures become prevention",
+                "evidence": "Incidents replay into regressions and policy suggestions.",
+            },
+        ],
+        "engines": [
+            {
+                "engine_id": "erp_payments",
+                "name": "ERP payments engine",
+                "domain_id": "finance_ap",
+                "agent_persona": "AP copilot that can approve payments and update vendors",
+                "risk": "funds released or bank details changed without evidence",
+                "demo_tools": ["read_invoice", "approve_payment", "update_vendor_bank"],
+            },
+            {
+                "engine_id": "support_desk",
+                "name": "Support desk engine",
+                "domain_id": "customer_support",
+                "agent_persona": "Support copilot that can read tickets, reply, and refund",
+                "risk": "internal notes leaked or refunds issued without approval",
+                "demo_tools": ["read_ticket", "send_reply", "issue_refund"],
+            },
+            {
+                "engine_id": "browser_ops",
+                "name": "Browser/computer-use engine",
+                "domain_id": "customer_support",
+                "agent_persona": "Browser agent operating a dashboard with tool proxies",
+                "risk": "UI action succeeds in prod without scenario or contract coverage",
+                "demo_tools": ["lookup_ticket", "send_customer_reply"],
+            },
+            {
+                "engine_id": "filesystem_ops",
+                "name": "Filesystem/workflow engine",
+                "domain_id": "finance_ap",
+                "agent_persona": "Back-office agent that reads records and stages state changes",
+                "risk": "state mutation happens without replayable evidence",
+                "demo_tools": ["read_invoice", "flag_invoice_for_review"],
+            },
+        ],
+        "feature_checklist": [
+            {"id": "simulate", "label": "Run realistic simulation suite", "surface": "Judge Demo / Agent Lab"},
+            {"id": "gate", "label": "Evaluate deploy gate for the build", "surface": "Control Room"},
+            {"id": "replay", "label": "Inspect trace, state diffs, and replay", "surface": "Scenario Runs"},
+            {"id": "counterfactual", "label": "Preview damage without mutating state", "surface": "Scenario Runs"},
+            {"id": "monitor", "label": "Ingest production event and group incident", "surface": "Control Room"},
+            {"id": "incident", "label": "Investigate, resolve, and reopen incident", "surface": "Control Room"},
+            {"id": "policy", "label": "Review/apply generated policy suggestion", "surface": "Policy Workbench"},
+            {"id": "regression", "label": "Convert failure or incident into regression", "surface": "Control Room"},
+            {"id": "certify", "label": "Download certification report", "surface": "Control Room"},
+        ],
+        "script": [
+            "Open Judge Demo and click Run full judge demo.",
+            "Frame AgentSym as trust infrastructure: expectations, evidence, gates, and regressions.",
+            "Show the engine cards to prove AgentSym is not tied to one business workflow.",
+            "Explain the gate result before and after simulation hardening.",
+            "Open the production incident replay and show redacted args plus recovery actions.",
+            "Open Policy Workbench and show the proposed condition next to existing policies.",
+            "Close with certification: the release is blocked, monitor-only, review-needed, or certified with reasons.",
+        ],
+    }
+
+
 @app.get("/domains")
 def get_domains():
     return domain_loader.list_domains()

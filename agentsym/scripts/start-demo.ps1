@@ -89,5 +89,6 @@ if (-not $frontendOk) {
 }
 
 Write-Host ""
-Write-Host "Demo ready: http://127.0.0.1:5173 -> Agent Lab tab" -ForegroundColor Green
-Write-Host "Optional: .\scripts\simulate-prod-event.ps1 to ingest a production incident" -ForegroundColor DarkGray
+Write-Host "Demo ready: http://127.0.0.1:5173 -> Judge Demo tab" -ForegroundColor Green
+Write-Host "Judge path: click 'Run full judge demo', then inspect Control Room and Policy Workbench." -ForegroundColor DarkGray
+Write-Host "Optional: .\scripts\simulate-prod-event.ps1 to ingest another production incident" -ForegroundColor DarkGray

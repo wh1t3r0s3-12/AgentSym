@@ -171,6 +171,19 @@ def test_improvement_lab_status_route():
     assert "scripted_fallback" in payload
 
 
+def test_judge_demo_rig_route_lists_engines_and_feature_checklist():
+    payload = backend_app.judge_demo_rig()
+
+    engine_ids = {engine["engine_id"] for engine in payload["engines"]}
+    feature_ids = {feature["id"] for feature in payload["feature_checklist"]}
+    trust_ids = {proof["id"] for proof in payload["trust_proofs"]}
+
+    assert {"erp_payments", "support_desk", "browser_ops", "filesystem_ops"} <= engine_ids
+    assert {"simulate", "gate", "monitor", "incident", "policy", "regression", "certify"} <= feature_ids
+    assert {"expectations", "simulation", "gate", "production"} <= trust_ids
+    assert payload["default_build_id"]
+
+
 def test_improvement_loop_request_preserves_agent_mode_fields():
     request = backend_app.ImprovementLoopRequest(
         use_scripted_agent=False,

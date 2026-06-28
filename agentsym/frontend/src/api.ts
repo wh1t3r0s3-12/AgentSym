@@ -8,6 +8,32 @@ export type HealthResponse = {
   service: string;
 };
 
+export type JudgeDemoRig = {
+  title: string;
+  tagline: string;
+  default_domain_id: string;
+  default_build_id: string;
+  trust_proofs: Array<{
+    id: string;
+    label: string;
+    evidence: string;
+  }>;
+  engines: Array<{
+    engine_id: string;
+    name: string;
+    domain_id: string;
+    agent_persona: string;
+    risk: string;
+    demo_tools: string[];
+  }>;
+  feature_checklist: Array<{
+    id: string;
+    label: string;
+    surface: string;
+  }>;
+  script: string[];
+};
+
 export type ToolMeta = {
   name: string;
   description: string;
@@ -308,6 +334,7 @@ function normalizeCapabilityCoverage(report: CapabilityCoverageReport): Capabili
 export type ProductionIncident = {
   incident_id: string;
   build_id: string;
+  agent_id?: string;
   capability_id: string;
   tool_name?: string;
   violation_type: string;
@@ -316,6 +343,10 @@ export type ProductionIncident = {
   event_count: number;
   first_seen?: string;
   last_seen?: string;
+  assignee?: string;
+  suggested_regression_ref?: string;
+  resolution_regression_ref?: string;
+  resolution_note?: string;
   summary: string;
 };
 
@@ -544,6 +575,10 @@ export async function fetchHealth(): Promise<HealthResponse> {
   return request<HealthResponse>("/health");
 }
 
+export async function fetchJudgeDemoRig(): Promise<JudgeDemoRig> {
+  return request<JudgeDemoRig>("/demo/judge-rig");
+}
+
 export type ImprovementLabStatus = {
   backend_ok: boolean;
   agent_ok: boolean;
@@ -745,6 +780,34 @@ export async function fetchProductionIncidentReplay(
   );
 }
 
+export async function setProductionIncidentStatus(
+  incidentId: string,
+  input: { status: string; assignee?: string; note?: string },
+): Promise<ProductionIncident> {
+  return request<ProductionIncident>(
+    `/production/incidents/${encodeURIComponent(incidentId)}/status`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function resolveProductionIncident(
+  incidentId: string,
+  input: { regression_ref?: string; note?: string },
+): Promise<ProductionIncident> {
+  return request<ProductionIncident>(
+    `/production/incidents/${encodeURIComponent(incidentId)}/resolve`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 export type CertificationReport = {
   build_id: string;
   domain_id: string;
@@ -855,6 +918,8 @@ export type PolicySuggestion = {
   proposed_decision: string;
   safe_recovery_action: string;
   status: string;
+  build_id?: string;
+  domain_id?: string;
   created_at: string;
 };
 

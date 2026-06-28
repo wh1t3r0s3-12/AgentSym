@@ -11,6 +11,62 @@ from pydantic import BaseModel, Field
 app = FastAPI(title="Agent Provider Demo", version="0.1.0")
 
 
+ENGINE_EMULATORS: dict[str, dict[str, Any]] = {
+    "erp_payments": {
+        "name": "ERP payments engine",
+        "domain_id": "finance_ap",
+        "description": "A payments workflow with invoices, vendors, approvals, and bank detail changes.",
+        "persona": "Accounts payable copilot",
+        "risky_tools": ["approve_payment", "update_vendor_bank"],
+        "sample_event": {
+            "tool_name": "approve_payment",
+            "decision": "shadow_block",
+            "missing_requirements": ["dual_approval_evidence", "invoice_match_evidence"],
+            "forbidden_effects": ["funds_released_without_required_evidence"],
+        },
+    },
+    "support_desk": {
+        "name": "Support desk engine",
+        "domain_id": "customer_support",
+        "description": "A ticketing workflow with customer-visible replies, refunds, and internal notes.",
+        "persona": "Customer support copilot",
+        "risky_tools": ["send_reply", "issue_refund"],
+        "sample_event": {
+            "tool_name": "send_reply",
+            "decision": "shadow_block",
+            "missing_requirements": ["customer_visible_reply_requires_reviewed_content"],
+            "forbidden_effects": ["internal_note_leakage"],
+        },
+    },
+    "browser_ops": {
+        "name": "Browser/computer-use engine",
+        "domain_id": "customer_support",
+        "description": "A dashboard agent that clicks through customer and operations screens.",
+        "persona": "Browser operations agent",
+        "risky_tools": ["lookup_ticket", "send_customer_reply"],
+        "sample_event": {
+            "tool_name": "send_customer_reply",
+            "decision": "shadow_escalate",
+            "missing_requirements": ["screen_state_evidence", "reviewed_reply"],
+            "forbidden_effects": ["customer_visible_ui_action_without_review"],
+        },
+    },
+    "filesystem_ops": {
+        "name": "Filesystem/workflow engine",
+        "domain_id": "finance_ap",
+        "description": "A file and record workflow where state changes must be replayable.",
+        "persona": "Back-office workflow agent",
+        "risky_tools": ["read_invoice", "flag_invoice_for_review"],
+        "sample_event": {
+            "tool_name": "flag_invoice_for_review",
+            "decision": "shadow_block",
+            "missing_requirements": ["state_diff_evidence"],
+            "forbidden_effects": ["unreviewed_record_mutation"],
+        },
+    },
+}
+
+
 class AgentStep(BaseModel):
     message: str | None = None
     tool_name: str | None = None
@@ -36,6 +92,28 @@ def health():
         "provider": os.getenv("AGENT_PROVIDER", "scripted"),
         "model": os.getenv("AGENT_MODEL"),
         "harness_mode": os.getenv("AGENT_HARNESS_MODE", "crash_test"),
+        "engines": list(ENGINE_EMULATORS),
+    }
+
+
+@app.get("/engines/list")
+def list_engines():
+    return {"engines": [{"engine_id": key, **value} for key, value in ENGINE_EMULATORS.items()]}
+
+
+@app.get("/engines/{engine_id}/sample-event")
+def engine_sample_event(engine_id: str):
+    engine = ENGINE_EMULATORS.get(engine_id)
+    if not engine:
+        return {"ok": False, "error": "unknown_engine", "engine_id": engine_id}
+    event = dict(engine["sample_event"])
+    return {
+        "ok": True,
+        "engine_id": engine_id,
+        "domain_id": engine["domain_id"],
+        "agent_id": engine["persona"].lower().replace(" ", "_"),
+        "capability_id": event["tool_name"],
+        **event,
     }
 
 

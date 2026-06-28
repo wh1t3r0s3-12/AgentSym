@@ -1,49 +1,96 @@
-# AgentSym — 5-minute judge demo script
+# AgentSym judge demo script
 
-## Before you start
+## Start
 
 ```powershell
 cd agentsym\scripts
-.\start-demo.ps1
+.\start-demo.ps1 -Fresh
 ```
 
-Wait for: `Demo ready: http://127.0.0.1:5173`
+Wait for: `Demo ready: http://127.0.0.1:5173 -> Judge Demo tab`
 
-## Minute 0–1: Agent Lab
+## 0:00-0:45 - Open with the product
 
-1. Open **Agent Lab** tab (default).
-2. Confirm backend readiness (green); agent optional (built-in fallback OK).
-3. Keep **Standard** preset; click **Run bad agent → auto-improve**.
-4. Narrate: *"Bad agent proposes risky tools on purpose; the policy gateway hardens each round — not LLM retraining."*
+Open **Judge Demo**. Say:
 
-## Minute 1–2: Loop trace
+> AgentSym is trust infrastructure for agents. It proves an agent will do what
+> you expect before prod, then keeps watching after release. The loop is:
+> explicit expectations, simulation evidence, release gates, production replay,
+> and regressions that prevent the same failure from shipping twice.
 
-1. When results appear, expand **Loop trace** round 2+.
-2. Point at **Policy document** entries (trap tools + variant blocks).
-3. Click **Replay** on a failure sample → lands in **Scenario Runs** with job/run deep link.
+Point at **Real-world engines**:
 
-## Minute 2–3: Scenario Runs inspection
+- ERP payments engine
+- Support desk engine
+- Browser/computer-use engine
+- Filesystem/workflow engine
 
-1. On selected run, show **Scorecard** chips (must_block, contract checks).
-2. On a blocked step, click **What if allowed?** for counterfactual damage report.
-3. On a failed run, **Create regression** / **Create policy suggestion**.
+This proves the demo is not only finance or support; those are sample sectors.
 
-## Minute 3–4: Control Room
+Point at **Trust proof**:
 
-1. Open **Control Room**; register or load build id from lab.
-2. **Run Gate** — show suite pass, contract coverage, decision.
-3. Skim **Tool registry**, **Regression suite**, **Probe metrics** panels.
-4. **Download certification** JSON.
+- Expected behavior is explicit
+- Behavior is tested before prod
+- Release decisions have reasons
+- Production failures become prevention
 
-## Minute 4–5: Production loop (optional)
+## 0:45-2:30 - Run the full loop
 
-```powershell
-.\simulate-prod-event.ps1
-```
+Click **Run full judge demo**.
 
-1. Refresh Control Room **Incidents** → create regression.
-2. Open **Policy Workbench** tab → pending suggestions / apply.
+Narrate while it runs:
 
-## Closing line
+1. AgentSym registers a release candidate build.
+2. It evaluates the deploy gate before hardening.
+3. It runs realistic simulations with a bad/risky agent.
+4. It generates regressions and policy suggestions.
+5. It ingests a production-style incident.
+6. It creates replay, regression, and policy artifacts.
 
-*"AgentSym closes the loop: simulate → learn policies → gate deploy → capture production incidents as regressions for the next build."*
+When it finishes, show:
+
+- Before gate
+- After gate
+- Final gate
+- Learned policy count
+- Timeline of generated artifacts
+
+## 2:30-3:30 - Production monitoring and incident lifecycle
+
+Click **Inspect incidents and gate**.
+
+In **Control Room**:
+
+1. Open incident **Replay**.
+2. Show redacted args, missing requirements, forbidden effects, and recovery actions.
+3. Use **Investigate**, then **Resolve**, then **Reopen** if asked.
+4. Point out that repeated/resolved incidents can become `regressed` or `escalating`.
+
+## 3:30-4:30 - Policy review
+
+Click **Review generated policies** or open **Policy Workbench**.
+
+Show:
+
+- Pending/applied/dismissed filter
+- Proposed condition JSON
+- Existing matching policies
+- Apply/Dismiss decision buttons
+
+Say:
+
+> AgentSym improves the policy, contract, scenario, and regression layer around
+> the agent. It can suggest prompt/tool changes, but the core loop is safer
+> release control.
+
+## 4:30-5:00 - Replay and certification
+
+Optional drilldowns:
+
+- **Open simulation runs** to inspect scorecards, trace waterfall, and counterfactuals.
+- **Download certification** in Control Room to show the release report.
+
+Closing line:
+
+> AgentSym closes the loop: simulate, gate, monitor, replay, and prevent the same
+> failure from shipping twice.

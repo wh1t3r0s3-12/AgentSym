@@ -1,4 +1,5 @@
 export type TabId =
+  | "judge-demo"
   | "agent-lab"
   | "control-room"
   | "scenario-runs"
@@ -7,6 +8,7 @@ export type TabId =
   | "onboard";
 
 const VALID_TABS: TabId[] = [
+  "judge-demo",
   "agent-lab",
   "control-room",
   "scenario-runs",
@@ -23,10 +25,10 @@ export type RouteState = {
 
 export function parseHashRoute(): RouteState {
   const raw = window.location.hash.replace(/^#/, "");
-  if (!raw) return { tab: "agent-lab" };
+  if (!raw) return { tab: "judge-demo" };
   const [path, queryString] = raw.split("?");
   const tabCandidate = path.replace(/^\//, "") as TabId;
-  const tab = VALID_TABS.includes(tabCandidate) ? tabCandidate : "agent-lab";
+  const tab = VALID_TABS.includes(tabCandidate) ? tabCandidate : "judge-demo";
   const params = new URLSearchParams(queryString ?? "");
   return {
     tab,

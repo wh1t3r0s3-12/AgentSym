@@ -236,3 +236,57 @@ def test_repeated_production_events_mark_incident_escalating():
     assert latest["incident"]["event_count"] == 5
     assert latest["incident"]["status"] == "escalating"
     assert latest["incident"]["severity"] == "high"
+
+
+def test_incident_lifecycle_routes_assign_resolve_and_reopen():
+    payload = backend_app.ProductionEventRequest(
+        build_id="prod-build-lifecycle-route",
+        agent_id="agent-prod",
+        domain_id="finance_ap",
+        tool_name="approve_payment",
+        capability_id="approve_payment",
+        mode="shadow_gate",
+        decision="shadow_block",
+        missing_requirements=["approval"],
+    )
+    ingested = backend_app.ingest_production_event(payload)
+    incident_id = ingested["incident"]["incident_id"]
+
+    investigating = backend_app.set_incident_status_route(
+        incident_id,
+        backend_app.IncidentStatusRequest(
+            status="investigating",
+            assignee="release-owner",
+            note="reviewing policy diff",
+        ),
+    )
+    assert investigating["status"] == "investigating"
+    assert investigating["assignee"] == "release-owner"
+    assert investigating["resolution_note"] == "reviewing policy diff"
+
+    resolved = backend_app.resolve_incident_route(
+        incident_id,
+        backend_app.IncidentResolveRequest(
+            regression_ref="reg-route-fix",
+            note="verified in replay",
+        ),
+    )
+    assert resolved["status"] == "resolved"
+    assert resolved["resolution_regression_ref"] == "reg-route-fix"
+
+    reopened = backend_app.set_incident_status_route(
+        incident_id,
+        backend_app.IncidentStatusRequest(status="open", assignee="release-owner", note="needs another look"),
+    )
+    assert reopened["status"] == "open"
+    assert reopened["assignee"] == "release-owner"
+
+    try:
+        backend_app.set_incident_status_route(
+            incident_id,
+            backend_app.IncidentStatusRequest(status="invalid"),
+        )
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 400
+    else:
+        raise AssertionError("invalid status should fail")
