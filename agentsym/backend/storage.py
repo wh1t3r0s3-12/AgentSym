@@ -149,6 +149,13 @@ def init_db() -> None:
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS custom_tool_contracts (
+              domain_id TEXT NOT NULL,
+              tool_name TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              PRIMARY KEY (domain_id, tool_name)
+            );
             """
         )
 
@@ -491,6 +498,47 @@ def delete_tool_bundle(bundle_id: str) -> bool:
     with connect() as conn:
         cursor = conn.execute("DELETE FROM tool_bundles WHERE bundle_id = ?", (bundle_id,))
     return cursor.rowcount > 0
+
+
+def upsert_custom_tool_contract(domain_id: str, tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_db()
+    ts = now_iso()
+    with connect() as conn:
+        existing = conn.execute(
+            "SELECT created_at FROM custom_tool_contracts WHERE domain_id = ? AND tool_name = ?",
+            (domain_id, tool_name),
+        ).fetchone()
+        created_at = existing["created_at"] if existing else ts
+        conn.execute(
+            """
+            INSERT INTO custom_tool_contracts (domain_id, tool_name, payload, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(domain_id, tool_name) DO UPDATE SET payload = excluded.payload
+            """,
+            (domain_id, tool_name, json.dumps(payload), created_at),
+        )
+    return {"domain_id": domain_id, "tool_name": tool_name, "payload": payload, "created_at": created_at}
+
+
+def list_custom_tool_contracts(domain_id: str | None = None) -> list[dict[str, Any]]:
+    ensure_db()
+    query = "SELECT domain_id, tool_name, payload, created_at FROM custom_tool_contracts"
+    params: tuple[Any, ...] = ()
+    if domain_id:
+        query += " WHERE domain_id = ?"
+        params = (domain_id,)
+    query += " ORDER BY created_at DESC"
+    with connect() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [
+        {
+            "domain_id": row["domain_id"],
+            "tool_name": row["tool_name"],
+            "payload": json.loads(row["payload"]),
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
 
 
 def _tool_bundle_row(row: sqlite3.Row) -> dict[str, Any]:

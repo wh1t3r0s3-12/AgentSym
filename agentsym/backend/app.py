@@ -552,6 +552,23 @@ class ProductionEventRequest(BaseModel):
     environment: str = "production"
 
 
+class ProductionImportRequest(BaseModel):
+    format: str = "otel_genai"
+    domain_id: str = ""
+    build_id: str = ""
+    events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CustomToolContractRequest(BaseModel):
+    domain_id: str
+    tool_name: str
+    description: str = ""
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    risk_level: str = "medium"
+    effects: list[str] = Field(default_factory=list)
+    requires_policy_check: bool = True
+
+
 class ProductionToolCheckRequest(BaseModel):
     run_id: str | None = None
     domain_id: str = ""
@@ -671,6 +688,22 @@ def create_regression_from_run(run_id: str):
 @app.post("/production/events")
 def ingest_production_event(request: ProductionEventRequest):
     return production_monitor.ingest_event(request.model_dump(mode="json"))
+
+
+@app.post("/production/import")
+def import_production_events(request: ProductionImportRequest):
+    try:
+        return production_monitor.import_events(request.model_dump(mode="json"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/production/tool-contracts")
+def add_custom_tool_contract(request: CustomToolContractRequest):
+    try:
+        return production_monitor.add_custom_tool_contract(request.model_dump(mode="json"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/production/tool-call/check")

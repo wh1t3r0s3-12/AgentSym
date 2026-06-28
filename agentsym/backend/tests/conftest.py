@@ -19,8 +19,12 @@ def _clear_cicd_artifacts():
             "production_events",
             "production_incidents",
             "build_runtime_policies",
+            "custom_tool_contracts",
         ):
             conn.execute(f"DELETE FROM {table}")
+    import tool_registry
+
+    tool_registry._CACHE.clear()
 
 
 @pytest.fixture(autouse=True)

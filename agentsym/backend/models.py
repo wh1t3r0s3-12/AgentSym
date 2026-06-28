@@ -283,6 +283,9 @@ class ProductionIncident(BaseModel):
     replay_ref: str = ""
     suggested_regression_ref: str = ""
     summary: str = ""
+    unknown_tool: bool = False
+    tool_contract_status: str = ""
+    sample_args_shape: dict[str, Any] = Field(default_factory=dict)
 
 
 class PolicySuggestion(BaseModel):
