@@ -132,7 +132,7 @@ def list_domains() -> list[dict[str, Any]]:
     for domain_id in _known_domain_ids():
         pack = _load_pack(domain_id)
         seed = get_fake_seed(domain_id) or load_seed_state(domain_id)
-        tools = tool_registry.list_tools(domain_id)
+        tools = tool_registry.iter_tool_specs(domain_id)
         display_name = pack.get("display_name") or _DOMAIN_DISPLAY_NAMES.get(
             domain_id, domain_id
         )
@@ -172,12 +172,12 @@ def load_domain(domain_id: str) -> DomainPack:
             "policies": [],
             "scenarios": [],
         }
-    elif get_domain(domain_id) is not None:
+    elif domain_id in _known_domain_ids():
         data = {
             "domain_id": domain_id,
             "display_name": _DOMAIN_DISPLAY_NAMES.get(domain_id, domain_id),
             "entities": sorted((get_fake_seed(domain_id) or {}).keys()),
-            "tools": [tool.model_dump(mode="json") for tool in tool_registry.list_tools(domain_id)],
+            "tools": [spec.model_dump(mode="json") for spec in tool_registry.iter_tool_specs(domain_id)],
             "policies": [],
             "scenarios": [],
         }
