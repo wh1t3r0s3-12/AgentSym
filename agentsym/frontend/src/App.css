@@ -846,7 +846,7 @@
 
 .control-band {
   display: grid;
-  grid-template-columns: repeat(4, minmax(10rem, 1fr)) auto auto;
+  grid-template-columns: minmax(12rem, .8fr) minmax(14rem, 1fr) auto;
   gap: 0.75rem;
   align-items: end;
   padding: 1rem;
@@ -900,12 +900,6 @@
   background: #111827;
   border-color: #111827;
   color: #f8fafc;
-}
-
-.control-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
 }
 
 .control-panel {
@@ -1016,6 +1010,20 @@
   margin: 0;
   color: var(--text-h);
   overflow-wrap: anywhere;
+}
+
+.trace-input {
+  resize: vertical;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+  width: 100%;
+  min-height: 10rem;
+  max-height: 16rem;
+  color: var(--text-h);
+  border-radius: 8px;
+  padding: 0.65rem;
+  font: 0.78rem / 1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, monospace;
 }
 
 .gap-list {
@@ -2207,7 +2215,6 @@ details summary {
 @media (max-width: 960px) {
   .demo-grid,
   .mini-grid,
-  .control-grid,
   .control-band,
   .inline-form,
   .judge-hero,

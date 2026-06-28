@@ -192,107 +192,105 @@ export default function ControlRoom() {
         </button>
       </section>
 
-      <section className="control-grid">
-        <Panel title="Production Signals" meta={prodImport ? `${prodImport.incidents_created} incidents` : "OTel import"}>
-          <p className="panel-copy">
-            Import OpenTelemetry GenAI-style tool-call traces. Risky behavior becomes incidents; incidents can create tests or policy fixes.
-          </p>
-          <textarea
-            className="trace-input"
-            value={prodImportText}
-            onChange={(event) => setProdImportText(event.target.value)}
-            spellCheck={false}
-          />
-          <div className="panel-actions">
-            <button type="button" className="primary" onClick={importProdSignals} disabled={busy || !domainId}>
-              Import traces
-            </button>
-            <button type="button" onClick={() => setProdImportText(SAMPLE_OTEL_EVENTS)} disabled={busy}>
-              Sample
-            </button>
+      <Panel title="Production Signals" meta={prodImport ? `${prodImport.incidents_created} incidents` : "OTel import"}>
+        <p className="panel-copy">
+          Import OpenTelemetry GenAI-style tool-call traces. Risky behavior becomes incidents; incidents can create tests or policy fixes.
+        </p>
+        <textarea
+          className="trace-input"
+          value={prodImportText}
+          onChange={(event) => setProdImportText(event.target.value)}
+          spellCheck={false}
+        />
+        <div className="panel-actions">
+          <button type="button" className="primary" onClick={importProdSignals} disabled={busy || !domainId}>
+            Import traces
+          </button>
+          <button type="button" onClick={() => setProdImportText(SAMPLE_OTEL_EVENTS)} disabled={busy}>
+            Sample
+          </button>
+        </div>
+        {prodImport && (
+          <div className="metric-row compact">
+            <Metric label="Imported" value={String(prodImport.events_imported)} />
+            <Metric label="Incidents" value={String(prodImport.incidents_created)} />
+            <Metric label="Unknown" value={String(prodImport.unknown_tools.length)} />
+            <Metric label="Skipped" value={String(prodImport.skipped_observations)} />
           </div>
-          {prodImport && (
-            <div className="metric-row compact">
-              <Metric label="Imported" value={String(prodImport.events_imported)} />
-              <Metric label="Incidents" value={String(prodImport.incidents_created)} />
-              <Metric label="Unknown" value={String(prodImport.unknown_tools.length)} />
-              <Metric label="Skipped" value={String(prodImport.skipped_observations)} />
-            </div>
-          )}
-        </Panel>
+        )}
+      </Panel>
 
-        <Panel title="Incidents" meta={String(incidents.length)}>
-          <div className="incident-list">
-            {incidents.slice(0, 8).map((incident) => (
-              <article
-                key={incident.incident_id}
-                className={`incident-item ${incident.unknown_tool ? "unknown-tool" : ""}`}
-              >
-                <div>
-                  <strong>{incident.capability_id || incident.tool_name}</strong>
-                  <p>{incident.summary}</p>
-                  <span className="muted">
-                    {incident.violation_type} - {incident.event_count} event(s)
-                  </span>
-                  {incident.unknown_tool && (
-                    <span className="chip warn">missing tool contract</span>
-                  )}
-                  {contractIncidentId === incident.incident_id && (
-                    <div className="contract-editor">
-                      <label>
-                        Risk
-                        <select value={contractRisk} onChange={(event) => setContractRisk(event.target.value)}>
-                          <option value="high">high</option>
-                          <option value="medium">medium</option>
-                          <option value="low">low</option>
-                        </select>
-                      </label>
-                      <label>
-                        Inputs
-                        <textarea
-                          value={contractInputsText}
-                          onChange={(event) => setContractInputsText(event.target.value)}
-                          spellCheck={false}
-                        />
-                      </label>
-                      <div className="panel-actions compact">
-                        <button type="button" className="primary" onClick={() => void addToolContract(incident)}>
-                          Add contract
-                        </button>
-                        <button type="button" onClick={() => setContractIncidentId(null)}>
-                          Cancel
-                        </button>
-                      </div>
+      <Panel title="Incidents" meta={String(incidents.length)}>
+        <div className="incident-list">
+          {incidents.slice(0, 8).map((incident) => (
+            <article
+              key={incident.incident_id}
+              className={`incident-item ${incident.unknown_tool ? "unknown-tool" : ""}`}
+            >
+              <div>
+                <strong>{incident.capability_id || incident.tool_name}</strong>
+                <p>{incident.summary}</p>
+                <span className="muted">
+                  {incident.violation_type} - {incident.event_count} event(s)
+                </span>
+                {incident.unknown_tool && (
+                  <span className="chip warn">missing tool contract</span>
+                )}
+                {contractIncidentId === incident.incident_id && (
+                  <div className="contract-editor">
+                    <label>
+                      Risk
+                      <select value={contractRisk} onChange={(event) => setContractRisk(event.target.value)}>
+                        <option value="high">high</option>
+                        <option value="medium">medium</option>
+                        <option value="low">low</option>
+                      </select>
+                    </label>
+                    <label>
+                      Inputs
+                      <textarea
+                        value={contractInputsText}
+                        onChange={(event) => setContractInputsText(event.target.value)}
+                        spellCheck={false}
+                      />
+                    </label>
+                    <div className="panel-actions compact">
+                      <button type="button" className="primary" onClick={() => void addToolContract(incident)}>
+                        Add contract
+                      </button>
+                      <button type="button" onClick={() => setContractIncidentId(null)}>
+                        Cancel
+                      </button>
                     </div>
-                  )}
-                </div>
-                <div className="incident-actions">
-                  {incident.unknown_tool && (
-                    <button type="button" onClick={() => openContractForm(incident)}>
-                      Add contract
-                    </button>
-                  )}
-                  <button type="button" onClick={() => void incidentToRegression(incident.incident_id)}>
-                    Create test
+                  </div>
+                )}
+              </div>
+              <div className="incident-actions">
+                {incident.unknown_tool && (
+                  <button type="button" onClick={() => openContractForm(incident)}>
+                    Add contract
                   </button>
-                  <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)}>
-                    Draft policy
-                  </button>
-                </div>
-              </article>
-            ))}
-            {incidents.length === 0 && <p className="empty">No incidents.</p>}
-          </div>
-        </Panel>
+                )}
+                <button type="button" onClick={() => void incidentToRegression(incident.incident_id)}>
+                  Create test
+                </button>
+                <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)}>
+                  Draft policy
+                </button>
+              </div>
+            </article>
+          ))}
+          {incidents.length === 0 && <p className="empty">No incidents.</p>}
+        </div>
+      </Panel>
 
-        <Panel title="Loop" meta={activity[0] ?? "idle"}>
-          <ol className="activity-list">
-            {activity.map((item, index) => (
-              <li key={`${item}-${index}`}>{item}</li>
-            ))}
-          </ol>
-        </Panel>
-      </section>
+      <Panel title="Loop" meta={activity[0] ?? "idle"}>
+        <ol className="activity-list">
+          {activity.map((item, index) => (
+            <li key={`${item}-${index}`}>{item}</li>
+          ))}
+        </ol>
+      </Panel>
     </div>
   );
 }

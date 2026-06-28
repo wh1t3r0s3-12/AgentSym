@@ -2,16 +2,14 @@ import { useEffect, useState } from "react";
 import AgentImprovementLab from "./components/AgentImprovementLab";
 import ControlRoom from "./components/ControlRoom";
 import FakeAgentDemo from "./components/FakeAgentDemo";
-import JudgeDemo from "./components/JudgeDemo";
 import MarketingLanding from "./components/MarketingLanding";
 import ScenarioRunner from "./components/ScenarioRunner";
 import "./App.css";
 
-type TabId = "deploy-gate" | "simulation-lab" | "control-room" | "scenario-runs" | "playground";
+type TabId = "simulation-lab" | "control-room" | "scenario-runs" | "playground";
 
 const routeToTab: Record<string, TabId> = {
-  "/lab": "deploy-gate",
-  "/deploy-gate": "deploy-gate",
+  "/lab": "simulation-lab",
   "/simulation-lab": "simulation-lab",
   "/scenario-runs": "scenario-runs",
   "/control-room": "control-room",
@@ -19,7 +17,6 @@ const routeToTab: Record<string, TabId> = {
 };
 
 const tabToRoute: Record<TabId, string> = {
-  "deploy-gate": "/lab",
   "simulation-lab": "/simulation-lab",
   "scenario-runs": "/scenario-runs",
   "control-room": "/control-room",
@@ -27,7 +24,6 @@ const tabToRoute: Record<TabId, string> = {
 };
 
 const visibleTabs: Array<{ id: TabId; label: string }> = [
-  { id: "deploy-gate", label: "Deploy Gate" },
   { id: "simulation-lab", label: "Simulation Lab" },
   { id: "control-room", label: "Production Monitor" },
 ];
@@ -40,7 +36,7 @@ function currentPath() {
 
 function App() {
   const [path, setPath] = useState(currentPath);
-  const activeTab = routeToTab[path] ?? "deploy-gate";
+  const activeTab = routeToTab[path] ?? "simulation-lab";
 
   useEffect(() => {
     const onPopState = () => setPath(currentPath());
@@ -54,7 +50,7 @@ function App() {
   }
 
   if (path === "/") {
-    return <MarketingLanding onOpenLab={() => navigate("/lab")} />;
+    return <MarketingLanding onOpenLab={() => navigate("/simulation-lab")} />;
   }
 
   return (
@@ -94,13 +90,6 @@ function App() {
         </nav>
       </header>
 
-      {activeTab === "deploy-gate" && (
-        <JudgeDemo
-          onOpenControlRoom={() => navigate(tabToRoute["control-room"])}
-          onOpenPolicyWorkbench={() => navigate(tabToRoute["control-room"])}
-          onOpenScenarioRuns={() => navigate(tabToRoute["scenario-runs"])}
-        />
-      )}
       {activeTab === "simulation-lab" && (
         <AgentImprovementLab onOpenScenarioRuns={() => navigate(tabToRoute["scenario-runs"])} />
       )}

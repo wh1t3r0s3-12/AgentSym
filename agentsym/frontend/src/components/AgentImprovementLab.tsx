@@ -181,7 +181,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
       <section className="lab-panel lab-run">
         <div className="lab-panel-head">
           <div>
-            <h2>Run deploy gate</h2>
+            <h2>Run simulation</h2>
             <p className="panel-copy">
               Configure the build, then run adaptive shadow simulations against the selected scenario suite.
             </p>
@@ -192,7 +192,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
             onClick={() => void runLab()}
             disabled={running || !status?.ready || !activePreset}
           >
-            {running ? "Running…" : "Run gate"}
+            {running ? "Running…" : "Run simulation"}
           </button>
         </div>
         <div className="lab-config-grid">
@@ -324,7 +324,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         <section className="lab-panel lab-results">
           <div className="results-header">
             <div>
-              <h2>Deploy gate result</h2>
+              <h2>Simulation result</h2>
               <p className="muted">
                 {result.summary?.total_runs ?? 0} simulations completed across {result.progress?.length ?? 0} rounds.
               </p>
@@ -584,9 +584,9 @@ function DeployGatePreview({
       ? "Running shadow simulations and collecting gate evidence"
       : "Ready to evaluate the selected build and scenario suite";
   return (
-    <section className="gate-preview" aria-label="Deploy gate preview">
+    <section className="gate-preview" aria-label="Simulation preview">
       <div className={`gate-decision decision-${String(decision).replace(/_/g, "-")}`}>
-        <span className="gate-kicker">Deploy gate</span>
+        <span className="gate-kicker">Simulation</span>
         <strong>{decisionLabel}</strong>
         <p>{statusLine}</p>
       </div>

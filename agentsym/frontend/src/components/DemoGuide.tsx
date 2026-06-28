@@ -38,7 +38,7 @@ export default function DemoGuide({
           . Scorecard shows must_block / contract checks.
         </li>
         <li>
-          <strong>Deploy gate</strong>
+          <strong>Review decision</strong>
           {onOpenControlRoom ? (
             <>
               {" — "}
@@ -49,7 +49,7 @@ export default function DemoGuide({
           ) : (
             " — Control Room tab"
           )}
-          {buildId ? ` for build ${buildId}` : ""}. Download certification when gate passes review.
+          {buildId ? ` for build ${buildId}` : ""}. Download certification when review passes.
         </li>
       </ol>
     </section>

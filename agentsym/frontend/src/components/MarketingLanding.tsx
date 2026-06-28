@@ -30,15 +30,15 @@ export default function MarketingLanding({ onOpenLab }: MarketingLandingProps) {
           </p>
           <div className="hero-actions">
             <button type="button" className="primary" onClick={onOpenLab}>
-              Run the deploy gate
+              Open Agent Lab
             </button>
             <a href="#proof">See the artifacts</a>
           </div>
         </div>
 
-        <div className="hero-console" aria-label="Deploy gate product preview">
+        <div className="hero-console" aria-label="Agent Lab product preview">
           <div className="console-head">
-            <span>Deploy gate</span>
+            <span>Agent Lab</span>
             <strong>blocked</strong>
           </div>
           <div className="console-grid">
@@ -60,8 +60,8 @@ export default function MarketingLanding({ onOpenLab }: MarketingLandingProps) {
         </div>
         <div className="value-grid">
           <ValueBlock
-            title="Decide if the build can ship"
-            copy="Get a deploy-gate result with the exact reasons behind certified, needs-review, or blocked."
+            title="Decide what the build can do"
+            copy="Get the exact reasons behind certified, needs-review, or blocked outcomes."
           />
           <ValueBlock
             title="Prove what the agent tried"
@@ -105,7 +105,7 @@ export default function MarketingLanding({ onOpenLab }: MarketingLandingProps) {
 
       <section className="landing-cta">
         <div>
-          <h2>Try the deploy gate with the demo agent.</h2>
+          <h2>Try the Agent Lab with the demo agent.</h2>
           <p>Start in the Agent Lab, then inspect scenario replays and generated follow-up artifacts.</p>
         </div>
         <button type="button" className="primary" onClick={onOpenLab}>
