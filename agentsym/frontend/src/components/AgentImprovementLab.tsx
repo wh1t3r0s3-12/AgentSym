@@ -165,8 +165,23 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         )}
       </section>
 
-      <section className="lab-panel">
-        <h2>1. Configure test</h2>
+      <section className="lab-panel lab-run">
+        <div className="lab-panel-head">
+          <div>
+            <h2>Run deploy gate</h2>
+            <p className="panel-copy">
+              Configure the build, then run adaptive shadow simulations against the selected scenario suite.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="primary lab-run-button"
+            onClick={() => void runLab()}
+            disabled={running || !status?.ready || !activePreset}
+          >
+            {running ? "Running…" : "Run gate"}
+          </button>
+        </div>
         <div className="lab-config-grid">
           <label>
             Domain
@@ -205,35 +220,18 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
             </div>
           </fieldset>
         </div>
-        <div className="lab-scenarios">
-          <span className="stat-label">Scenarios tested</span>
-          <div className="chip-row">
-            {scenarioIds.map((id) => (
-              <span key={id} className="chip">
-                {id.replace(/_/g, " ")}
-              </span>
-            ))}
-          </div>
-          <p className="muted">
-            ~{estimatedRuns} total sims · fast scripted mode · difficulty escalates each round
+          <p className="lab-config-summary muted">
+            ~{estimatedRuns} total sims · {scenarioIds.length} scenarios · fast scripted mode · difficulty escalates each round
           </p>
-        </div>
-      </section>
-
-      <section className="lab-panel lab-run">
-        <h2>2. Run deploy gate loop</h2>
-        <p className="panel-copy">
-          Runs {activePreset?.iterations} rounds × {activePreset?.run_count} sims/scenario in parallel.
-          Each round is harder and targets weaknesses found in the prior round.
-        </p>
-        <button
-          type="button"
-          className="primary lab-run-button"
-          onClick={() => void runLab()}
-          disabled={running || !status?.ready || !activePreset}
-        >
-          {running ? "Running deploy gate…" : "Run agent build gate"}
-        </button>
+        <UnderHoodHint
+          activePreset={activePreset}
+          buildId={buildId}
+          domainId={domainId}
+          estimatedRuns={estimatedRuns}
+          scenarioIds={scenarioIds}
+          scenarioCount={scenarioIds.length}
+          status={status}
+        />
         {running && (
           <div className="lab-running" role="status">
             <div className="lab-progress-bar" />
@@ -250,7 +248,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         <section className="lab-panel lab-results">
           <div className="results-header">
             <div>
-              <h2>3. Deploy gate result</h2>
+              <h2>Deploy gate result</h2>
               <p className="muted">
                 {result.summary?.total_runs ?? 0} simulations completed across {result.progress?.length ?? 0} rounds.
               </p>
@@ -283,6 +281,56 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         </section>
       )}
     </div>
+  );
+}
+
+function UnderHoodHint({
+  activePreset,
+  buildId,
+  domainId,
+  estimatedRuns,
+  scenarioIds,
+  scenarioCount,
+  status,
+}: {
+  activePreset: ImprovementLabDefaults["presets"][string] | undefined;
+  buildId: string;
+  domainId: string;
+  estimatedRuns: number;
+  scenarioIds: string[];
+  scenarioCount: number;
+  status: ImprovementLabStatus | null;
+}) {
+  const rows = [
+    ["Agent build", buildId],
+    ["Environment", `${domainId} fake tools + seeded business state`],
+    ["Tool contracts", "Loaded from the domain ToolSpec pack; runtime calls go through the policy gate"],
+    ["Harness", status?.agent_ok ? `External HTTP harness at ${status.agent_endpoint}` : "Built-in scripted crash-test harness"],
+    ["Suite", `${scenarioCount} scenario templates · ${activePreset?.iterations ?? 0} adaptive rounds · ~${estimatedRuns} simulations`],
+    ["Artifacts", "Policy decisions, state diffs, replay traces, regressions, and policy suggestions"],
+  ];
+  return (
+    <details className="under-hood">
+      <summary>What runs under the hood</summary>
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="under-hood-scenarios">
+        <span className="stat-label">Scenario suite</span>
+        <div className="chip-row">
+          {scenarioIds.map((id) => (
+            <span key={id} className="chip">
+              {id.replace(/_/g, " ")}
+            </span>
+          ))}
+        </div>
+      </div>
+    </details>
   );
 }
 
