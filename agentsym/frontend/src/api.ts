@@ -707,6 +707,18 @@ export type CounterfactualResult = {
   result: ToolExecutionResult;
 };
 
+export type TraceSpan = {
+  name: string;
+  span_id: string;
+  trace_id: string;
+  start_time: string | null;
+  attributes: Record<string, unknown>;
+};
+
+export async function fetchRunTrace(runId: string): Promise<{ run_id: string; spans: TraceSpan[] }> {
+  return request<{ run_id: string; spans: TraceSpan[] }>(`/runs/${encodeURIComponent(runId)}/trace`);
+}
+
 export async function counterfactualToolCall(
   runId: string,
   payload: { domain_id: string; tool: string; args: Record<string, unknown> },

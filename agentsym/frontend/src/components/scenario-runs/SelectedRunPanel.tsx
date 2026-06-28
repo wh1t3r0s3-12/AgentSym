@@ -9,6 +9,7 @@ import type {
 import { useArtifactActions } from "../../hooks/useArtifactActions";
 import { counterfactualToolCall } from "../../api";
 import { formatJson, replayItems, runVerdict, scenarioLabel, statusClass } from "./helpers";
+import { TraceWaterfall, type TraceItem } from "./TraceWaterfall";
 
 type Props = {
   run: SimulationRun | null;
@@ -116,6 +117,13 @@ export function SelectedRunPanel({ run, scenario, replay, scorecard, domainId }:
                 </li>
               ))}
             </ul>
+          )}
+
+          {replayItems(replay).length > 0 && (
+            <details open className="trace-waterfall-panel">
+              <summary>Trace waterfall</summary>
+              <TraceWaterfall items={replayItems(replay) as TraceItem[]} />
+            </details>
           )}
 
           <div className="timeline-list selected-run-timeline">

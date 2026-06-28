@@ -16,6 +16,7 @@ import handler_generation
 import improvement_loop
 import integrations
 import loop_trace
+import otel_export
 import production_monitor
 import replay
 import regression_builder
@@ -1266,6 +1267,32 @@ def get_replay(run_id: str):
         "backend_modes": get_backend_modes(),
         "timeline": replay.build_timeline(events),
     }
+
+
+@app.get("/runs/{run_id}/trace")
+def get_run_trace(run_id: str):
+    """OTel-style span view of a run's probe events (powers the trace waterfall
+    and optional OTLP export)."""
+    loaded = load_simulation_run(run_id)
+    if loaded:
+        events = [event.model_dump(mode="json") for event in load_events(run_id)]
+    elif run_orchestrator.get_run(run_id) is not None:
+        events = probe_adapter.get_events(run_id)
+    else:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return {"run_id": run_id, "spans": otel_export.spans_from_events(events)}
+
+
+@app.post("/runs/{run_id}/otel-export")
+def export_run_otel(run_id: str):
+    loaded = load_simulation_run(run_id)
+    if loaded:
+        events = [event.model_dump(mode="json") for event in load_events(run_id)]
+    elif run_orchestrator.get_run(run_id) is not None:
+        events = probe_adapter.get_events(run_id)
+    else:
+        raise HTTPException(status_code=404, detail="run_not_found")
+    return otel_export.export_events(events)
 
 
 @app.get("/runs/{run_id}/agent-context")
