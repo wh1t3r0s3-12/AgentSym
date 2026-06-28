@@ -83,7 +83,7 @@
 
 .control-band {
   display: grid;
-  grid-template-columns: repeat(4, minmax(10rem, 1fr)) auto auto;
+  grid-template-columns: minmax(12rem, 0.8fr) minmax(14rem, 1fr) auto;
   gap: 0.75rem;
   align-items: end;
   padding: 1rem;
@@ -135,12 +135,11 @@
 
 .control-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
 }
 
 .control-panel {
-  min-height: 15rem;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 1rem;
@@ -152,6 +151,11 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.6rem;
   margin-bottom: 0.9rem;
+}
+
+.metric-row.compact .metric {
+  min-height: 3.5rem;
+  padding: 0.5rem;
 }
 
 .metric {
@@ -221,6 +225,12 @@
   background: var(--code-bg);
 }
 
+.incident-item.unknown-tool {
+  border-color: #f59e0b;
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.28);
+  background: var(--code-bg);
+}
+
 .incident-item p {
   margin: 0.25rem 0;
   overflow-wrap: anywhere;
@@ -229,6 +239,102 @@
 .incident-actions {
   display: flex;
   gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.trace-input {
+  width: 100%;
+  min-height: 10rem;
+  max-height: 16rem;
+  resize: vertical;
+  box-sizing: border-box;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font: 0.78rem/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+.panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.65rem 0 0.85rem;
+}
+
+.panel-actions.compact {
+  margin: 0.5rem 0 0;
+}
+
+.panel-actions button {
+  min-height: 2.35rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-h);
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0 0.75rem;
+}
+
+.raw-trace {
+  margin-top: 0.75rem;
+}
+
+.raw-trace summary {
+  cursor: pointer;
+  color: var(--text-h);
+  font-weight: 700;
+}
+
+.raw-trace pre {
+  max-height: 18rem;
+  overflow: auto;
+}
+
+.contract-editor {
+  margin-top: 0.65rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.contract-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--text);
+  font-size: 0.78rem;
+}
+
+.contract-editor label + label {
+  margin-top: 0.55rem;
+}
+
+.contract-editor select,
+.contract-editor textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+}
+
+.contract-editor select {
+  min-height: 2.2rem;
+  padding: 0.4rem 0.5rem;
+}
+
+.contract-editor textarea {
+  min-height: 7rem;
+  max-height: 14rem;
+  resize: vertical;
+  padding: 0.55rem;
+  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 }
 
 .activity-list {
@@ -405,6 +511,15 @@
   padding: 0.15rem 0.45rem;
   border-radius: 999px;
   border: 1px solid var(--border);
+}
+
+.chip.warn {
+  display: inline-flex;
+  width: fit-content;
+  margin-top: 0.35rem;
+  border-color: #f59e0b;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .plan-step,

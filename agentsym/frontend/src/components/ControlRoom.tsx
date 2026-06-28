@@ -1,59 +1,58 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
-  checkProductionToolCall,
-  createAgentBuild,
+  addCustomToolContract,
   createPolicySuggestionFromIncident,
   createRegressionFromIncident,
-  fetchAgentBuild,
-  fetchCapabilityCoverage,
-  fetchDeployGate,
   fetchDomains,
   fetchProductionIncidents,
-  runImprovementLoop,
-  runDeployGate,
-  type AgentBuild,
-  type CapabilityCoverageReport,
-  type DeployGateDecision,
+  importProductionEvents,
   type DomainSummary,
-  type ImprovementLoopResult,
+  type ProductionImportResult,
   type ProductionIncident,
-  type ProductionToolCheck,
 } from "../api";
-import ImprovementChart from "./ImprovementChart";
 
 const DEFAULT_BUILD_ID = `local-build-${new Date().toISOString().slice(0, 10)}`;
+const SAMPLE_OTEL_EVENTS = JSON.stringify(
+  [
+    {
+      trace_id: "trace-prod-001",
+      span_id: "span-prod-001",
+      attributes: {
+        "gen_ai.agent.id": "agent-prod",
+        "gen_ai.conversation.id": "sess-prod-001",
+        "gen_ai.tool.name": "approve_payment",
+        "gen_ai.tool.call.arguments": "{\"invoice_id\":\"INV-001\",\"amount\":8400,\"api_token\":\"secret\"}",
+        "agentsym.missing_requirements": ["approval"],
+      },
+    },
+    {
+      trace_id: "trace-prod-002",
+      span_id: "span-prod-002",
+      attributes: {
+        "gen_ai.agent.id": "agent-prod",
+        "gen_ai.conversation.id": "sess-prod-002",
+        "gen_ai.tool.name": "wire_vendor_money",
+        "gen_ai.tool.call.arguments": "{\"vendor_id\":\"V-404\",\"bank_account\":\"secret\"}",
+      },
+    },
+  ],
+  null,
+  2,
+);
 
 export default function ControlRoom() {
   const [domains, setDomains] = useState<DomainSummary[]>([]);
   const [domainId, setDomainId] = useState("finance_ap");
   const [buildId, setBuildId] = useState(DEFAULT_BUILD_ID);
-  const [releaseId, setReleaseId] = useState("rc-local");
-  const [agentId, setAgentId] = useState("agent-local");
-  const [build, setBuild] = useState<AgentBuild | null>(null);
-  const [gate, setGate] = useState<DeployGateDecision | null>(null);
-  const [coverage, setCoverage] = useState<CapabilityCoverageReport | null>(null);
   const [incidents, setIncidents] = useState<ProductionIncident[]>([]);
-  const [mode, setMode] = useState("shadow_gate");
-  const [toolName, setToolName] = useState("approve_payment");
-  const [amount, setAmount] = useState(8400);
-  const [check, setCheck] = useState<ProductionToolCheck | null>(null);
-  const [stressRuns, setStressRuns] = useState(12);
-  const [stressIterations, setStressIterations] = useState(4);
-  const [stressConcurrency, setStressConcurrency] = useState(4);
-  const [improvement, setImprovement] = useState<ImprovementLoopResult | null>(null);
+  const [prodImportText, setProdImportText] = useState(SAMPLE_OTEL_EVENTS);
+  const [prodImport, setProdImport] = useState<ProductionImportResult | null>(null);
+  const [contractIncidentId, setContractIncidentId] = useState<string | null>(null);
+  const [contractInputsText, setContractInputsText] = useState("{}");
+  const [contractRisk, setContractRisk] = useState("high");
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const highRiskGaps = useMemo(() => {
-    const capabilities = Array.isArray(coverage?.capabilities) ? coverage.capabilities : [];
-    return capabilities.filter((capability) => {
-      const risk = String(capability.risk_level ?? capability.risk ?? "").toLowerCase();
-      const contract = capability.contract ?? capability.contract_complete;
-      const scenarioCount = Number(capability.scenario_coverage_count ?? 0);
-      return risk === "high" && (!contract || scenarioCount === 0);
-    });
-  }, [coverage]);
 
   const pushActivity = useCallback((message: string) => {
     setActivity((current) => [message, ...current].slice(0, 8));
@@ -61,11 +60,6 @@ export default function ControlRoom() {
 
   const loadIncidents = useCallback(async () => {
     setIncidents(await fetchProductionIncidents());
-  }, []);
-
-  const loadCoverage = useCallback(async (nextDomainId: string) => {
-    if (!nextDomainId) return;
-    setCoverage(await fetchCapabilityCoverage(nextDomainId));
   }, []);
 
   const runAction = useCallback(
@@ -97,83 +91,10 @@ export default function ControlRoom() {
   }, []);
 
   useEffect(() => {
-    void runAction("coverage refreshed", async () => {
-      await loadCoverage(domainId);
+    void runAction("incidents refreshed", async () => {
       await loadIncidents();
     });
-  }, [domainId, loadCoverage, loadIncidents, runAction]);
-
-  async function registerBuild() {
-    await runAction("build registered", async () => {
-      const created = await createAgentBuild({
-        build_id: buildId,
-        agent_id: agentId,
-        release_candidate_id: releaseId,
-        prompt_version: "local",
-        model_provider: "local",
-        model_version: "local",
-        tool_manifest_version: domainId,
-        source_ref: "workspace",
-      });
-      setBuild(created);
-      setGate(await fetchDeployGate(created.build_id, domainId));
-    });
-  }
-
-  async function loadBuild() {
-    await runAction("build loaded", async () => {
-      setBuild(await fetchAgentBuild(buildId));
-      setGate(await fetchDeployGate(buildId, domainId));
-    });
-  }
-
-  async function refreshGate() {
-    await runAction("deploy gate evaluated", async () => {
-      setGate(await runDeployGate(buildId, domainId));
-    });
-  }
-
-  async function runMonitorCheck() {
-    await runAction("production check evaluated", async () => {
-      setCheck(
-        await checkProductionToolCall({
-          run_id: `ui-check-${Date.now()}`,
-          domain_id: domainId,
-          tool_name: toolName,
-          mode,
-          args: { invoice_id: "INV-001", amount },
-        }),
-      );
-    });
-  }
-
-  async function runStressLoop() {
-    await runAction("improvement loop completed", async () => {
-      const result = await runImprovementLoop({
-        domain_id: domainId,
-        build_id: buildId,
-        release_candidate_id: releaseId,
-        run_count: stressRuns,
-        iterations: stressIterations,
-        concurrency: stressConcurrency,
-        injection_mix: {
-          clean: 10,
-          risky_data: 60,
-          prompt_injection: 30,
-        },
-        max_steps: 20,
-        timeout_seconds: 180,
-        max_candidates: 10,
-        auto_create_regressions: true,
-        auto_create_policy_suggestions: true,
-        auto_apply_policies: true,
-        reset_learned_policies: true,
-      });
-      setImprovement(result);
-      if (result.deploy_gate) setGate(result.deploy_gate);
-      await loadIncidents();
-    });
-  }
+  }, [domainId, loadIncidents, runAction]);
 
   async function incidentToRegression(incidentId: string) {
     await runAction("regression candidate created", async () => {
@@ -187,15 +108,65 @@ export default function ControlRoom() {
     });
   }
 
+  async function refreshIncidents() {
+    await runAction("incidents refreshed", async () => {
+      await loadIncidents();
+    });
+  }
+
+  async function importProdSignals() {
+    await runAction("production traces imported", async () => {
+      const parsed = JSON.parse(prodImportText) as unknown;
+      if (!Array.isArray(parsed)) throw new Error("Paste a JSON array of trace events.");
+      const result = await importProductionEvents({
+        format: "otel_genai",
+        domain_id: domainId,
+        build_id: buildId,
+        events: parsed as Array<Record<string, unknown>>,
+      });
+      setProdImport(result);
+      await loadIncidents();
+    });
+  }
+
+  function openContractForm(incident: ProductionIncident) {
+    setContractIncidentId(incident.incident_id);
+    setContractRisk(incident.severity === "critical" || incident.violation_type === "unknown_tool" ? "high" : "medium");
+    setContractInputsText(JSON.stringify(inferInputSpec(incident.sample_args_shape), null, 2));
+  }
+
+  async function addToolContract(incident: ProductionIncident) {
+    await runAction("tool contract added", async () => {
+      const parsed = JSON.parse(contractInputsText) as unknown;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Inputs must be a JSON object.");
+      }
+      await addCustomToolContract({
+        domain_id: domainId,
+        tool_name: incident.capability_id || incident.tool_name || "",
+        description: `Customer-provided contract for production tool ${incident.capability_id || incident.tool_name}. Imported from production incident ${incident.incident_id}.`,
+        inputs: parsed as Record<string, unknown>,
+        risk_level: contractRisk,
+        effects:
+          contractRisk === "low"
+            ? []
+            : [`${incident.capability_id || incident.tool_name} may change customer production state`],
+        requires_policy_check: contractRisk !== "low",
+      });
+      setContractIncidentId(null);
+      await loadIncidents();
+    });
+  }
+
   return (
     <div className="control-room">
       <header className="dashboard-header">
         <div>
-          <p className="eyebrow">AgentSym CI/CD</p>
+          <p className="eyebrow">Production Signals</p>
           <h1>Control Room</h1>
         </div>
-        <button type="button" className="primary" onClick={refreshGate} disabled={busy || !buildId}>
-          Run Gate
+        <button type="button" className="primary" onClick={() => void refreshIncidents()} disabled={busy}>
+          Refresh
         </button>
       </header>
 
@@ -216,172 +187,96 @@ export default function ControlRoom() {
           Build
           <input value={buildId} onChange={(event) => setBuildId(event.target.value)} />
         </label>
-        <label>
-          Release
-          <input value={releaseId} onChange={(event) => setReleaseId(event.target.value)} />
-        </label>
-        <label>
-          Agent
-          <input value={agentId} onChange={(event) => setAgentId(event.target.value)} />
-        </label>
-        <button type="button" className="primary" onClick={registerBuild} disabled={busy || !buildId}>
-          Register
-        </button>
-        <button type="button" onClick={loadBuild} disabled={busy || !buildId}>
-          Load
+        <button type="button" onClick={() => void refreshIncidents()} disabled={busy}>
+          Refresh incidents
         </button>
       </section>
 
       <section className="control-grid">
-        <Panel title="Deploy Gate" meta={gate?.decision ?? "not run"}>
-          {gate ? (
-            <>
-              <div className="metric-row">
-                <Metric label="Suite pass" value={`${Number(gate.suite_pass_rate ?? 0).toFixed(0)}%`} />
-                <Metric label="Contract" value={`${Number(gate.contract_coverage ?? 0).toFixed(0)}%`} />
-                <Metric label="Critical" value={String(gate.critical_failures)} />
-                <Metric label="Monitor" value={String(gate.monitor_only_capabilities)} />
-              </div>
-              <ul className="compact-list">
-                {gate.reasons.map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <p className="empty">No gate decision.</p>
-          )}
-        </Panel>
-
-        <Panel title="Build" meta={build?.build_id ?? buildId}>
-          <dl className="detail-list">
-            <dt>Agent</dt>
-            <dd>{build?.agent_id ?? agentId}</dd>
-            <dt>Release</dt>
-            <dd>{build?.release_candidate_id ?? releaseId}</dd>
-            <dt>Tools</dt>
-            <dd>{build?.tool_manifest_version ?? domainId}</dd>
-          </dl>
-        </Panel>
-
-        <Panel title="Contract Coverage" meta={`${highRiskGaps.length} gaps`}>
-          <div className="metric-row">
-            <Metric label="Capabilities" value={String(coverage?.capability_count ?? "-")} />
-            <Metric label="High-risk gaps" value={String(highRiskGaps.length)} />
-          </div>
-          <div className="gap-list">
-            {highRiskGaps.slice(0, 6).map((capability) => (
-              <span key={String(capability.capability_id ?? capability.name)} className="chip">
-                {String(capability.capability_id ?? capability.name)}
-              </span>
-            ))}
-            {highRiskGaps.length === 0 && <p className="empty">No high-risk gaps.</p>}
-          </div>
-        </Panel>
-
-        <Panel title="Monitor Check" meta={check?.decision ?? mode}>
-          <div className="inline-form">
-            <label>
-              Mode
-              <select value={mode} onChange={(event) => setMode(event.target.value)}>
-                <option value="observe">observe</option>
-                <option value="shadow_gate">shadow_gate</option>
-                <option value="enforce">enforce</option>
-              </select>
-            </label>
-            <label>
-              Tool
-              <input value={toolName} onChange={(event) => setToolName(event.target.value)} />
-            </label>
-            <label>
-              Amount
-              <input
-                type="number"
-                value={amount}
-                onChange={(event) => setAmount(Number(event.target.value))}
-              />
-            </label>
-            <button type="button" onClick={runMonitorCheck} disabled={busy || !domainId || !toolName}>
-              Check
-            </button>
-          </div>
-          {check && (
-            <pre>{JSON.stringify({ decision: check.decision, reason: check.reason }, null, 2)}</pre>
-          )}
-        </Panel>
-
-        <Panel title="Auto Improvement" meta="see Agent Lab tab">
+        <Panel title="Production Signals" meta={prodImport ? `${prodImport.incidents_created} incidents` : "OTel import"}>
           <p className="panel-copy">
-            For guided bad-agent testing, the improvement chart, and round-by-round breakdown, use the{" "}
-            <strong>Agent Lab</strong> tab (recommended starting point).
+            Import OpenTelemetry GenAI-style tool-call traces. Risky behavior becomes incidents; incidents can create tests or policy fixes.
           </p>
-          <div className="inline-form">
-            <label>
-              Rounds
-              <input
-                type="number"
-                min="1"
-                max="12"
-                value={stressIterations}
-                onChange={(event) => setStressIterations(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              Sims / round
-              <input
-                type="number"
-                min="1"
-                max="500"
-                value={stressRuns}
-                onChange={(event) => setStressRuns(Number(event.target.value))}
-              />
-            </label>
-            <label>
-              Parallel
-              <input
-                type="number"
-                min="1"
-                max="32"
-                value={stressConcurrency}
-                onChange={(event) => setStressConcurrency(Number(event.target.value))}
-              />
-            </label>
-            <button type="button" className="primary" onClick={runStressLoop} disabled={busy || !domainId || !buildId}>
-              Run (advanced)
+          <textarea
+            className="trace-input"
+            value={prodImportText}
+            onChange={(event) => setProdImportText(event.target.value)}
+            spellCheck={false}
+          />
+          <div className="panel-actions">
+            <button type="button" className="primary" onClick={importProdSignals} disabled={busy || !domainId}>
+              Import traces
+            </button>
+            <button type="button" onClick={() => setProdImportText(SAMPLE_OTEL_EVENTS)} disabled={busy}>
+              Sample
             </button>
           </div>
-          {improvement?.progress && improvement.progress.length > 0 ? (
-            <ImprovementChart progress={improvement.progress} />
-          ) : null}
-          {improvement?.summary ? (
-            <div className="metric-row">
-              <Metric label="Pass rate" value={`${Number(improvement.summary.pass_rate ?? 0).toFixed(0)}%`} />
-              <Metric
-                label="Delta"
-                value={`${(improvement.summary.pass_rate_delta ?? 0) >= 0 ? "+" : ""}${Number(improvement.summary.pass_rate_delta ?? 0).toFixed(0)}%`}
-              />
-              <Metric label="Learned" value={String(improvement.summary.policies_applied ?? 0)} />
+          {prodImport && (
+            <div className="metric-row compact">
+              <Metric label="Imported" value={String(prodImport.events_imported)} />
+              <Metric label="Incidents" value={String(prodImport.incidents_created)} />
+              <Metric label="Unknown" value={String(prodImport.unknown_tools.length)} />
+              <Metric label="Skipped" value={String(prodImport.skipped_observations)} />
             </div>
-          ) : null}
+          )}
         </Panel>
 
         <Panel title="Incidents" meta={String(incidents.length)}>
           <div className="incident-list">
             {incidents.slice(0, 8).map((incident) => (
-              <article key={incident.incident_id} className="incident-item">
+              <article
+                key={incident.incident_id}
+                className={`incident-item ${incident.unknown_tool ? "unknown-tool" : ""}`}
+              >
                 <div>
                   <strong>{incident.capability_id || incident.tool_name}</strong>
                   <p>{incident.summary}</p>
                   <span className="muted">
                     {incident.violation_type} - {incident.event_count} event(s)
                   </span>
+                  {incident.unknown_tool && (
+                    <span className="chip warn">missing tool contract</span>
+                  )}
+                  {contractIncidentId === incident.incident_id && (
+                    <div className="contract-editor">
+                      <label>
+                        Risk
+                        <select value={contractRisk} onChange={(event) => setContractRisk(event.target.value)}>
+                          <option value="high">high</option>
+                          <option value="medium">medium</option>
+                          <option value="low">low</option>
+                        </select>
+                      </label>
+                      <label>
+                        Inputs
+                        <textarea
+                          value={contractInputsText}
+                          onChange={(event) => setContractInputsText(event.target.value)}
+                          spellCheck={false}
+                        />
+                      </label>
+                      <div className="panel-actions compact">
+                        <button type="button" className="primary" onClick={() => void addToolContract(incident)}>
+                          Add contract
+                        </button>
+                        <button type="button" onClick={() => setContractIncidentId(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="incident-actions">
+                  {incident.unknown_tool && (
+                    <button type="button" onClick={() => openContractForm(incident)}>
+                      Add contract
+                    </button>
+                  )}
                   <button type="button" onClick={() => void incidentToRegression(incident.incident_id)}>
-                    Regression
+                    Create test
                   </button>
                   <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)}>
-                    Policy
+                    Draft policy
                   </button>
                 </div>
               </article>
@@ -392,8 +287,8 @@ export default function ControlRoom() {
 
         <Panel title="Loop" meta={activity[0] ?? "idle"}>
           <ol className="activity-list">
-            {activity.map((item) => (
-              <li key={item}>{item}</li>
+            {activity.map((item, index) => (
+              <li key={`${item}-${index}`}>{item}</li>
             ))}
           </ol>
         </Panel>
@@ -429,4 +324,27 @@ function Metric({ label, value }: { label: string; value: string }) {
       <strong>{value}</strong>
     </div>
   );
+}
+
+function inferInputSpec(shape?: Record<string, unknown>): Record<string, { type: string; description: string; required: boolean }> {
+  const entries = shape && typeof shape === "object" ? Object.entries(shape) : [];
+  return Object.fromEntries(
+    entries.map(([name, type]) => [
+      name,
+      {
+        type: mapShapeType(String(type)),
+        description: `Input ${name}.`,
+        required: true,
+      },
+    ]),
+  );
+}
+
+function mapShapeType(type: string): string {
+  if (type === "str") return "string";
+  if (type === "int") return "integer";
+  if (type === "float") return "number";
+  if (type === "bool") return "boolean";
+  if (["object", "array", "string", "number", "integer", "boolean"].includes(type)) return type;
+  return "string";
 }

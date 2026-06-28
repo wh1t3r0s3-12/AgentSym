@@ -302,6 +302,9 @@ export type ProductionIncident = {
   first_seen?: string;
   last_seen?: string;
   summary: string;
+  unknown_tool?: boolean;
+  tool_contract_status?: string;
+  sample_args_shape?: Record<string, unknown>;
 };
 
 export type ProductionToolCheck = {
@@ -311,6 +314,30 @@ export type ProductionToolCheck = {
   reason?: string | null;
   upstream_allowed?: boolean;
   mode: string;
+};
+
+export type ProductionImportResult = {
+  format: string;
+  events_imported: number;
+  incidents_created: number;
+  unknown_tools: string[];
+  skipped_observations: number;
+  regressions_available: number;
+  incident_ids: string[];
+};
+
+export type CapabilityPackGenerateResult = {
+  pack_id: string;
+  toolspec?: Record<string, unknown>;
+  yaml?: string;
+  smart_handlers?: boolean;
+  handler_spec?: string | null;
+};
+
+export type CustomToolContractResult = {
+  domain_id: string;
+  tool: Record<string, unknown>;
+  yaml: string;
 };
 
 export type LoopRoundTrace = {
@@ -637,6 +664,48 @@ export async function fetchCapabilityCoverage(
 
 export async function fetchProductionIncidents(): Promise<ProductionIncident[]> {
   return request<ProductionIncident[]>("/production/incidents");
+}
+
+export async function importProductionEvents(input: {
+  format: string;
+  domain_id: string;
+  build_id?: string;
+  events: Array<Record<string, unknown>>;
+}): Promise<ProductionImportResult> {
+  return request<ProductionImportResult>("/production/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function generateCapabilityPack(input: {
+  domain: string;
+  description?: string;
+  smart_handlers?: boolean;
+  write_files?: boolean;
+}): Promise<CapabilityPackGenerateResult> {
+  return request<CapabilityPackGenerateResult>("/capability-packs/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function addCustomToolContract(input: {
+  domain_id: string;
+  tool_name: string;
+  description?: string;
+  inputs?: Record<string, unknown>;
+  risk_level?: string;
+  effects?: string[];
+  requires_policy_check?: boolean;
+}): Promise<CustomToolContractResult> {
+  return request<CustomToolContractResult>("/production/tool-contracts", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }
 
 export async function createRegressionFromIncident(
