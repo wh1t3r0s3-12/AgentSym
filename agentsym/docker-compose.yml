@@ -51,5 +51,22 @@ services:
     volumes:
       - agentsym_pgdata:/var/lib/postgresql/data
 
+  # Optional ClickHouse sandbox for the Nerve finance demo. AgentSym tests use
+  # deterministic fake state; enable this profile when you want Nerve to query a
+  # real ClickHouse-shaped dataset:
+  #   docker compose --profile nerve-finance up clickhouse
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    profiles: ["nerve-finance"]
+    environment:
+      CLICKHOUSE_DB: finance_demo
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ""
+    ports:
+      - "8123:8123"
+      - "9009:9000"
+    volumes:
+      - ./clickhouse/finance-demo-init.sql:/docker-entrypoint-initdb.d/finance-demo-init.sql:ro
+
 volumes:
   agentsym_pgdata:

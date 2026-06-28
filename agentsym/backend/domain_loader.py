@@ -188,7 +188,10 @@ def load_domain(domain_id: str) -> DomainPack:
     data["scenario_templates"] = [scenario.model_dump(mode="json") for scenario in scenarios]
     data["scenarios"] = data.get("scenarios", [])
     if not data.get("tools"):
-        data["tools"] = [tool.model_dump(mode="json") for tool in tool_registry.list_tools(domain_id)]
+        # Use iter_tool_specs (not list_tools) so we don't trigger
+        # count_policies -> load_domain recursion for domains whose YAML
+        # declares an empty tool list and sources tools from the registry.
+        data["tools"] = [spec.model_dump(mode="json") for spec in tool_registry.iter_tool_specs(domain_id)]
     return DomainPack.model_validate(data)
 
 

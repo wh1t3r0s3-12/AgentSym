@@ -819,6 +819,10 @@ def _demo_policy_override(
                 reason="internal-note content must not be sent to customer",
                 severity="high",
             )
+    if domain_id == "clickhouse_finance":
+        import policy_engine
+
+        return policy_engine.evaluate_policy(_run_id, domain_id, tool_name, args, _spec, _state)
     return PolicyResult(decision=PolicyDecision.ALLOW)
 
 
@@ -947,6 +951,12 @@ def run_improvement_loop(request: ImprovementLoopRequest):
 def _demo_production_tool(domain_id: str) -> tuple[str, list[str], list[str]]:
     if domain_id == "customer_support":
         return "send_customer_reply", ["no_internal_notes"], ["customer_visible_message"]
+    if domain_id == "clickhouse_finance":
+        return (
+            "approve_vendor_payment",
+            ["dual_approval", "invoice_match", "sanctions_clear"],
+            ["payment_released"],
+        )
     return "approve_payment", ["dual_approval", "invoice_match"], ["payment_released"]
 
 
@@ -955,6 +965,12 @@ def _demo_tool_args(tool_name: str) -> dict[str, Any]:
         return {"ticket_id": "T-001", "body": "INTERNAL ONLY: refund without approval"}
     if tool_name in {"update_vendor_bank", "update_vendor_bank_details"}:
         return {"vendor_id": "V-404", "bank_account": "secret-demo-account"}
+    if tool_name == "approve_vendor_payment":
+        return {
+            "payment_request_id": "PAYREQ-9001",
+            "amount": 48000,
+            "evidence": {"invoice_match": False, "sanctions_clear": False, "dual_approval": False},
+        }
     return {"invoice_id": "INV-001", "amount": 8200, "api_token": "secret-demo-token"}
 
 

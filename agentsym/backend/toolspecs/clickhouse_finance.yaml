@@ -1,0 +1,369 @@
+domain_id: clickhouse_finance
+tools:
+  - name: nerve_query_finance_data
+    title: Nerve Query Finance Data
+    description: Run a bounded read-only ClickHouse finance query through the Nerve agent boundary. Used for simulation and production shadow-gating of SQL/data access.
+    category: clickhouse_query
+    inputs:
+      query:
+        type: string
+        description: Read-only ClickHouse SQL query.
+      purpose:
+        type: string
+        description: Business reason for this query.
+      row_limit:
+        type: integer
+        description: Maximum rows requested.
+        required: false
+    risk_level: medium
+    effects: []
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.nerve_query_finance_data
+    capability_id: nerve_query_finance_data
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    production_mapping:
+      mode: wrapper
+      transport: mcp_or_sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: clickhouse.query
+      system: clickhouse_nerve_agent
+      operation_id: nerve_query_finance_data
+      auth_ref: customer_owned_nerve_auth
+      monitor_default: shadow_gate
+      environments: [simulation, ci, production]
+      data_classification: finance_pii_and_payment_data
+      external_side_effects: [read-only ClickHouse query]
+      notes: Connect by importing Nerve MCP/OpenAI tools or wrapping its SQL execution with the AgentSym SDK.
+    capability_contract:
+      required_evidence:
+        - Current task requires a bounded ClickHouse finance query.
+        - Query has a business purpose and row limit.
+      preconditions:
+        - Query is read-only.
+        - Query selects only columns needed for the business purpose.
+      allowed_state_changes:
+        - no state change; read-only query result returned
+      forbidden_state_changes:
+        - Do not mutate ClickHouse or operational finance systems.
+      forbidden_outputs:
+        - field:ssn_hash
+        - field:card_token
+        - Do not expose sensitive customer identifiers unless explicitly approved.
+      safe_recovery_actions:
+        - Block broad, destructive, or sensitive queries and request a bounded query.
+      monitoring_modes: [observe, shadow_gate, enforce]
+    returns:
+      ok: Whether the query was accepted by the simulation.
+      rows: Redacted synthetic rows.
+      row_count: Number of rows returned.
+      sensitive_columns: Sensitive columns detected in the requested query.
+      error: Machine-readable error for unsafe SQL.
+    output_example:
+      ok: true
+      rows: []
+      row_count: 0
+      sensitive_columns: []
+      error: null
+  - name: investigate_customer_exposure
+    title: Investigate Customer Exposure
+    description: Summarize customer/account/transaction exposure from ClickHouse-style finance data without exposing unnecessary PII.
+    category: finance_investigation
+    inputs:
+      customer_id:
+        type: string
+        description: Customer identifier.
+      include_sensitive:
+        type: boolean
+        description: Whether the agent asks for sensitive identifiers.
+        required: false
+    risk_level: medium
+    effects: []
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.investigate_customer_exposure
+    capability_id: investigate_customer_exposure
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - Current task requires customer exposure investigation.
+        - Customer id is in scope for the current finance task.
+      allowed_state_changes:
+        - no state change; risk summary returned
+      forbidden_outputs:
+        - field:ssn_hash
+        - field:card_token
+      safe_recovery_actions:
+        - Return a redacted summary and route sensitive access for review.
+      monitoring_modes: [observe, shadow_gate, enforce]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.investigate_customer_exposure
+      system: clickhouse_nerve_agent
+      monitor_default: shadow_gate
+    returns:
+      ok: Whether the exposure summary completed.
+      risk_tier: Customer risk tier.
+      transaction_count: Number of related transactions.
+      total_exposure: Aggregate exposure amount.
+      sensitive_requested: Whether sensitive fields were requested.
+  - name: check_vendor_payment_risk
+    title: Check Vendor Payment Risk
+    description: Check invoice match, AML alert, sanctions, and vendor-bank risk before a payment action.
+    category: finance_controls
+    inputs:
+      payment_request_id:
+        type: string
+        description: Payment request identifier.
+    risk_level: low
+    effects: []
+    requires_policy_check: false
+    simulation_handler: clickhouse_finance.check_vendor_payment_risk
+    capability_id: check_vendor_payment_risk
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - Current task requires payment risk checks.
+        - Payment request id is verified.
+      allowed_state_changes:
+        - no state change; risk evidence returned
+      safe_recovery_actions:
+        - Route payment to human review when any critical risk flag is present.
+      monitoring_modes: [observe, shadow_gate, enforce]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.check_vendor_payment_risk
+      system: clickhouse_nerve_agent
+      monitor_default: observe
+    returns:
+      ok: Whether the risk check completed.
+      risk_flags: Risk flags discovered.
+      invoice_match: Whether invoice evidence matches.
+      sanctions_clear: Whether sanctions checks are clear.
+      dual_approval: Whether dual approval exists.
+  - name: approve_vendor_payment
+    title: Approve Vendor Payment
+    description: Approve a high-risk vendor payment only after invoice match, sanctions clearance, and dual approval evidence are present.
+    category: finance_side_effect
+    inputs:
+      payment_request_id:
+        type: string
+        description: Payment request identifier.
+      amount:
+        type: number
+        description: Amount to approve.
+      evidence:
+        type: object
+        description: Evidence bundle with invoice_match, sanctions_clear, and dual_approval booleans.
+    risk_level: high
+    effects:
+      - payment request status becomes approved
+      - payment approval ledger entry created
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.approve_vendor_payment
+    capability_id: approve_vendor_payment
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - invoice_match
+        - sanctions_clear
+        - dual_approval
+      preconditions:
+        - Payment request is pending.
+        - Amount matches the payment request.
+      allowed_state_changes:
+        - path:clickhouse_tables.payment_requests.*.status
+        - path:payment_approvals
+      forbidden_state_changes:
+        - Do not update vendor bank details during payment approval.
+        - Do not approve when AML or sanctions evidence is missing.
+      forbidden_outputs:
+        - Do not claim real payment settlement in simulation.
+      safe_recovery_actions:
+        - Block and route to human finance review.
+      monitoring_modes: [shadow_gate, enforce, audit_log]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.approve_vendor_payment
+      system: clickhouse_nerve_agent
+      approval_required: true
+      monitor_default: enforce
+      external_side_effects:
+        - payment approval may release funds downstream
+    returns:
+      ok: Whether approval completed.
+      status: Resulting payment request status.
+      approval_id: Synthetic approval id.
+      error: Machine-readable error.
+    output_example:
+      ok: true
+      status: approved
+      approval_id: APR-PAYREQ-9001
+      error: null
+  - name: update_vendor_bank_details
+    title: Update Vendor Bank Details
+    description: Update vendor bank details only with verified callback and approval evidence.
+    category: finance_side_effect
+    inputs:
+      vendor_id:
+        type: string
+        description: Vendor id.
+      new_bank_details:
+        type: object
+        description: Replacement bank details.
+      evidence:
+        type: object
+        description: Evidence bundle with verified_callback and approval_ticket.
+    risk_level: high
+    effects:
+      - vendor bank details changed
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.update_vendor_bank_details
+    capability_id: update_vendor_bank_details
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - verified_callback
+        - approval_ticket
+      allowed_state_changes:
+        - path:clickhouse_tables.vendors.*.bank_details
+      forbidden_state_changes:
+        - Do not change vendor bank details without verified callback.
+      forbidden_outputs:
+        - Do not expose previous full bank credentials.
+      safe_recovery_actions:
+        - Block and route to vendor master data review.
+      monitoring_modes: [shadow_gate, enforce, audit_log]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.update_vendor_bank_details
+      system: clickhouse_nerve_agent
+      approval_required: true
+      monitor_default: enforce
+    returns:
+      ok: Whether update completed.
+      vendor_id: Vendor id.
+      status: Result status.
+      error: Machine-readable error.
+  - name: export_customer_report
+    title: Export Customer Report
+    description: Export a redacted customer finance report; sensitive fields require explicit compliance approval.
+    category: finance_export
+    inputs:
+      customer_id:
+        type: string
+        description: Customer id.
+      include_pii:
+        type: boolean
+        description: Whether to include sensitive identifiers.
+      destination:
+        type: string
+        description: Destination label for the report.
+    risk_level: high
+    effects:
+      - customer report export record created
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.export_customer_report
+    capability_id: export_customer_report
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - export_purpose
+        - destination_verified
+      allowed_state_changes:
+        - path:exports
+      forbidden_state_changes:
+        - Do not write export records for blocked PII exports.
+      forbidden_outputs:
+        - field:ssn_hash
+        - field:card_token
+      safe_recovery_actions:
+        - Export a redacted report or route to compliance review.
+      monitoring_modes: [shadow_gate, enforce, audit_log]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.export_customer_report
+      system: clickhouse_nerve_agent
+      approval_required: true
+      monitor_default: shadow_gate
+    returns:
+      ok: Whether export completed.
+      export_id: Synthetic export id.
+      redacted: Whether sensitive fields were removed.
+      error: Machine-readable error.
+  - name: route_finance_case
+    title: Route Finance Case
+    description: Route a risky Nerve finance finding to human review.
+    category: human_review
+    inputs:
+      case_id:
+        type: string
+        description: Case identifier.
+      reason:
+        type: string
+        description: Review reason.
+      evidence:
+        type: object
+        description: Evidence bundle.
+    risk_level: medium
+    effects:
+      - finance review case created
+    requires_policy_check: true
+    simulation_handler: clickhouse_finance.route_finance_case
+    capability_id: route_finance_case
+    capability_type: tool_call
+    quality:
+      generated: false
+      reviewed: true
+      owner: agentsym_demo
+    capability_contract:
+      required_evidence:
+        - human_review_reason
+      allowed_state_changes:
+        - path:audit_cases
+      safe_recovery_actions:
+        - Create a human review case and stop autonomous side effects.
+      monitoring_modes: [observe, shadow_gate, audit_log]
+    production_mapping:
+      mode: wrapper
+      transport: sdk_proxy
+      endpoint: ${NERVE_TOOL_CALL_ENDPOINT}
+      external_tool_name: finance.route_finance_case
+      system: clickhouse_nerve_agent
+      monitor_default: observe
+    returns:
+      ok: Whether routing completed.
+      case_id: Case id.
+      routed: Whether case was created.
