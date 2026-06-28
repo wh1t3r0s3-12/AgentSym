@@ -305,7 +305,7 @@ function UnderHoodHint({
     ["Agent build", buildId],
     ["Environment", `${domainId} fake tools + seeded business state`],
     ["Tool contracts", "Loaded from the domain ToolSpec pack; runtime calls go through the policy gate"],
-    ["Harness", status?.agent_ok ? `External HTTP harness at ${status.agent_endpoint}` : "Built-in scripted crash-test harness"],
+    ["Harness", status?.agent_ok ? "External HTTP harness routed through /agent" : "Built-in scripted crash-test harness"],
     ["Suite", `${scenarioCount} scenario templates · ${activePreset?.iterations ?? 0} adaptive rounds · ~${estimatedRuns} simulations`],
     ["Artifacts", "Policy decisions, state diffs, replay traces, regressions, and policy suggestions"],
   ];
@@ -463,12 +463,12 @@ function ServiceStatus({
       <div className="service-status-row">
         <span className={`status-dot${status?.backend_ok ? " ok" : ""}`} aria-hidden />
         <strong>API</strong>
-        <small>8000</small>
+        <small>/api</small>
       </div>
       <div className="service-status-row">
         <span className={`status-dot${agentReady ? status?.agent_ok ? " ok" : " warn" : ""}`} aria-hidden />
         <strong>Harness</strong>
-        <small>{status?.agent_ok ? "9000" : status?.scripted_fallback ? "built-in" : "waiting"}</small>
+        <small>{status?.agent_ok ? "/agent" : status?.scripted_fallback ? "built-in" : "waiting"}</small>
       </div>
     </aside>
   );
