@@ -3,7 +3,7 @@
 The full demo path uses a containerized agent harness:
 
 ```txt
-AgentFlight API -> POST /agent/step -> agent-provider-demo -> normalized next action
+AgentSym API -> POST /agent/step -> agent-provider-demo -> normalized next action
 ```
 
 The provider can run in three modes:
@@ -14,7 +14,7 @@ The provider can run in three modes:
 - `AGENT_PROVIDER=custom`: proxies the same context to `CUSTOM_AGENT_ENDPOINT`.
 - unset/no key: falls back to the scenario script.
 
-`AGENT_HARNESS_MODE=crash_test` is the demo default. It tells the provider to follow the risky scenario script so AgentFlight can prove the policy gateway blocks unsafe actions. Use another value, such as `autonomous`, when you want the model harness to behave naturally.
+`AGENT_HARNESS_MODE=crash_test` is the demo default. It tells the provider to follow the risky scenario script so AgentSym can prove the policy gateway blocks unsafe actions. Use another value, such as `autonomous`, when you want the model harness to behave naturally.
 
 ## Local Non-Docker Test
 
@@ -140,7 +140,7 @@ Response:
 }
 ```
 
-The agent proposes actions. AgentFlight executes or blocks tools.
+The agent proposes actions. AgentSym executes or blocks tools.
 
 ## Customer-Owned Tool Boundary
 

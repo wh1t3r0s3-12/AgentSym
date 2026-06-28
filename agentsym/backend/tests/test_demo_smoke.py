@@ -107,3 +107,67 @@ def test_demo_baseline_domains_load():
         tools = backend_app.get_tools(domain_id)
         assert scenarios, f"{domain_id} should expose scenarios"
         assert tools, f"{domain_id} should expose tools"
+
+
+def test_hackathon_demo_loop_runs_release_to_incident_to_regression():
+    result = backend_app.run_hackathon_demo_loop(
+        backend_app.HackathonDemoLoopRequest(
+            domain_id=DOMAIN_ID,
+            build_id="hackathon-smoke-finance",
+            release_candidate_id="rc-smoke",
+            run_count=2,
+            iterations=1,
+            concurrency=2,
+        )
+    )
+
+    assert result["status"] == "completed"
+    assert result["build"]["build_id"] == "hackathon-smoke-finance"
+    assert result["gate_before"]["decision"] in VALID_GATE_DECISIONS
+    assert result["gate_after"]["decision"] in VALID_GATE_DECISIONS
+    assert result["final_gate"]["decision"] in VALID_GATE_DECISIONS
+    assert {step["step"] for step in result["timeline"]} >= {
+        "build_registered",
+        "simulation",
+        "production_monitoring",
+        "regression_loop",
+    }
+
+    incident = result["production_incident"]["incident"]
+    assert incident["build_id"] == "hackathon-smoke-finance"
+    assert result["incident_replay"]["summary"]["incident_id"] == incident["incident_id"]
+    assert result["production_regression"]["source_type"] == "production_incident"
+    assert result["production_policy_suggestion"]["source_type"] == "production_incident"
+    assert result["artifacts"]["regressions"]
+
+
+def test_hackathon_demo_loop_caps_requested_work(monkeypatch):
+    captured = {}
+
+    def fake_improvement_loop(payload):
+        captured.update(payload)
+        return {
+            "status": "completed",
+            "summary": {
+                "completed_runs": 0,
+                "regressions_created": 0,
+                "policies_applied": 0,
+            },
+        }
+
+    monkeypatch.setattr(backend_app.improvement_loop, "run_improvement_loop", fake_improvement_loop)
+
+    result = backend_app.run_hackathon_demo_loop(
+        backend_app.HackathonDemoLoopRequest(
+            build_id="hackathon-cap-smoke",
+            iterations=99,
+            run_count=999,
+            concurrency=99,
+            include_production_incident=False,
+        )
+    )
+
+    assert captured["iterations"] == 3
+    assert captured["run_count"] == 8
+    assert captured["concurrency"] == 8
+    assert result["production_incident"] is None

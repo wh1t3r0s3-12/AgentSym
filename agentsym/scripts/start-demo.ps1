@@ -1,8 +1,9 @@
 # Start AgentSym demo stack (Windows PowerShell)
-# Usage: .\scripts\start-demo.ps1 [-SkipAgent]
+# Usage: .\scripts\start-demo.ps1 [-SkipAgent] [-Fresh]
 
 param(
-    [switch]$SkipAgent
+    [switch]$SkipAgent,
+    [switch]$Fresh
 )
 
 $Root = Split-Path $PSScriptRoot -Parent
@@ -38,6 +39,16 @@ if (-not $SkipAgent) {
 }
 Write-Host "  Frontend: http://127.0.0.1:5173"
 Write-Host ""
+
+if ($Fresh) {
+    Write-Host "Fresh requested: resetting and seeding demo DB..." -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot "reset-demo-db.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Fresh reset failed (exit $LASTEXITCODE)." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+    Write-Host ""
+}
 
 Start-Process powershell -ArgumentList @(
     "-NoExit", "-Command",

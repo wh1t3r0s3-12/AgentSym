@@ -9,17 +9,21 @@ import {
   fetchDomains,
   fetchJobRuns,
   fetchJobs,
+  fetchProductionIncidentReplay,
   fetchProductionIncidents,
   fetchScenarios,
   fetchTools,
+  runHackathonDemoLoop,
   runImprovementLoop,
   runDeployGate,
   type AgentBuild,
   type CapabilityCoverageReport,
   type DeployGateDecision,
   type DomainSummary,
+  type HackathonDemoLoopResult,
   type ImprovementLoopResult,
   type ProductionIncident,
+  type ProductionIncidentReplay,
   type ProductionToolCheck,
   type ScenarioSummary,
   type SimulationRun,
@@ -45,6 +49,7 @@ export default function ControlRoom({
   const [gate, setGate] = useState<DeployGateDecision | null>(null);
   const [coverage, setCoverage] = useState<CapabilityCoverageReport | null>(null);
   const [incidents, setIncidents] = useState<ProductionIncident[]>([]);
+  const [incidentReplay, setIncidentReplay] = useState<ProductionIncidentReplay | null>(null);
   const [mode, setMode] = useState("shadow_gate");
   const [toolName, setToolName] = useState("approve_payment");
   const [amount, setAmount] = useState(8400);
@@ -53,6 +58,7 @@ export default function ControlRoom({
   const [stressIterations, setStressIterations] = useState(4);
   const [stressConcurrency, setStressConcurrency] = useState(4);
   const [improvement, setImprovement] = useState<ImprovementLoopResult | null>(null);
+  const [hackathonLoop, setHackathonLoop] = useState<HackathonDemoLoopResult | null>(null);
   const [tools, setTools] = useState<ToolMeta[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioSummary[]>([]);
   const [recentRuns, setRecentRuns] = useState<SimulationRun[]>([]);
@@ -63,6 +69,7 @@ export default function ControlRoom({
   } | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [actionLabel, setActionLabel] = useState("");
   const [error, setError] = useState<string | null>(null);
   const artifactActions = useArtifactActions();
 
@@ -144,6 +151,7 @@ export default function ControlRoom({
   const runAction = useCallback(
     async (label: string, action: () => Promise<void>) => {
       setBusy(true);
+      setActionLabel(label);
       setError(null);
       try {
         await action();
@@ -152,6 +160,7 @@ export default function ControlRoom({
         setError(err instanceof Error ? err.message : `${label} failed`);
       } finally {
         setBusy(false);
+        setActionLabel("");
       }
     },
     [pushActivity],
@@ -212,6 +221,8 @@ export default function ControlRoom({
       setCheck(
         await checkProductionToolCall({
           run_id: `ui-check-${Date.now()}`,
+          build_id: buildId,
+          agent_id: agentId,
           domain_id: domainId,
           tool_name: toolName,
           mode,
@@ -249,6 +260,32 @@ export default function ControlRoom({
     });
   }
 
+  async function runHackathonLoop() {
+    await runAction("hackathon loop completed", async () => {
+      const result = await runHackathonDemoLoop({
+        domain_id: domainId,
+        build_id: buildId,
+        release_candidate_id: releaseId,
+        agent_id: agentId,
+        run_count: Math.min(stressRuns, 6),
+        iterations: Math.min(stressIterations, 2),
+        concurrency: Math.min(stressConcurrency, 6),
+        include_production_incident: true,
+      });
+      setHackathonLoop(result);
+      setBuild(result.build);
+      setBuildId(result.build.build_id);
+      setReleaseId(result.build.release_candidate_id || releaseId);
+      setAgentId(result.build.agent_id || agentId);
+      setGate(result.final_gate);
+      setImprovement(result.improvement);
+      setIncidentReplay(result.incident_replay ?? null);
+      await loadCoverage(result.domain_id);
+      await loadToolRegistry(result.domain_id);
+      await loadIncidents();
+    });
+  }
+
   async function incidentToRegression(incidentId: string) {
     await runAction("regression candidate created", async () => {
       await artifactActions.createRegressionForIncident(incidentId);
@@ -258,6 +295,12 @@ export default function ControlRoom({
   async function incidentToPolicy(incidentId: string) {
     await runAction("policy suggestion created", async () => {
       await artifactActions.createPolicyForIncident(incidentId);
+    });
+  }
+
+  async function openIncidentReplay(incidentId: string) {
+    await runAction("incident replay loaded", async () => {
+      setIncidentReplay(await fetchProductionIncidentReplay(incidentId));
     });
   }
 
@@ -282,7 +325,10 @@ export default function ControlRoom({
           <h1>Control Room</h1>
         </div>
         <button type="button" className="primary" onClick={refreshGate} disabled={busy || !buildId}>
-          Run Gate
+          {busy && actionLabel === "deploy gate evaluated" ? "Running gate..." : "Run Gate"}
+        </button>
+        <button type="button" className="primary alt" onClick={runHackathonLoop} disabled={busy || !domainId}>
+          {busy && actionLabel === "hackathon loop completed" ? "Running loop..." : "Run hackathon loop"}
         </button>
         <button
           type="button"
@@ -294,6 +340,7 @@ export default function ControlRoom({
       </header>
 
       {error && <p className="banner error">{error}</p>}
+      {busy && actionLabel && <p className="banner progress">Working: {actionLabel}</p>}
       {artifactActions.error && <p className="banner error">{artifactActions.error}</p>}
       {artifactActions.lastResult && (
         <p className="banner success">
@@ -334,6 +381,33 @@ export default function ControlRoom({
       </section>
 
       <section className="control-grid">
+        <Panel title="Hackathon Loop" meta={hackathonLoop?.status ?? "ready"}>
+          {hackathonLoop ? (
+            <>
+              <div className="metric-row">
+                <Metric label="Before" value={hackathonLoop.gate_before.decision} />
+                <Metric label="After" value={hackathonLoop.gate_after.decision} />
+                <Metric label="Final" value={hackathonLoop.final_gate.decision} />
+              </div>
+              <ol className="demo-loop-list">
+                {hackathonLoop.timeline.map((step) => (
+                  <li key={step.step}>
+                    <span className={`demo-loop-status demo-loop-${step.status}`}>
+                      {step.status}
+                    </span>
+                    <strong>{step.title}</strong>
+                    <p>{step.detail}</p>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : (
+            <p className="empty">
+              Run the full simulation, gate, incident, replay, and regression loop for the judge demo.
+            </p>
+          )}
+        </Panel>
+
         <Panel title="Deploy Gate" meta={gate?.decision ?? "not run"}>
           {gate ? (
             <>
@@ -386,6 +460,7 @@ export default function ControlRoom({
                   <th>Risk</th>
                   <th>Effects</th>
                   <th>Contract</th>
+                  <th>Monitor</th>
                   <th>Policies</th>
                 </tr>
               </thead>
@@ -397,21 +472,35 @@ export default function ControlRoom({
                       item.tool === tool.name ||
                       item.capability_id === tool.name,
                   );
+                  const monitorMode =
+                    tool.production_mapping?.monitor_default ||
+                    tool.production_mapping?.mode ||
+                    cap?.production_mapping?.monitor_default ||
+                    cap?.production_mapping?.mode ||
+                    "unmapped";
+                  const monitorClass = String(monitorMode)
+                    .toLowerCase()
+                    .replace(/[^a-z0-9_-]/g, "-");
                   return (
                     <tr key={tool.name}>
                       <td>
                         <code>{tool.name}</code>
                       </td>
                       <td>{tool.risk_level}</td>
-                      <td className="muted">{tool.effects?.slice(0, 2).join(", ") || "—"}</td>
+                      <td className="muted">{tool.effects?.slice(0, 2).join(", ") || "-"}</td>
                       <td>{cap?.contract || cap?.contract_complete ? "yes" : "gap"}</td>
+                      <td>
+                        <span className={`monitor-mode monitor-${monitorClass}`}>
+                          {String(monitorMode)}
+                        </span>
+                      </td>
                       <td>{policyCountByTool.get(tool.name) ?? 0}</td>
                     </tr>
                   );
                 })}
                 {tools.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="empty">
+                    <td colSpan={6} className="empty">
                       No tools loaded.
                     </td>
                   </tr>
@@ -613,12 +702,22 @@ export default function ControlRoom({
               <article key={incident.incident_id} className="incident-item">
                 <div>
                   <strong>{incident.capability_id || incident.tool_name}</strong>
+                  <span className={`incident-state incident-state-${incident.status}`}>
+                    {incident.status} / {incident.severity}
+                  </span>
                   <p>{incident.summary}</p>
                   <span className="muted">
                     {incident.violation_type} - {incident.event_count} event(s)
                   </span>
                 </div>
                 <div className="incident-actions">
+                  <button
+                    type="button"
+                    onClick={() => void openIncidentReplay(incident.incident_id)}
+                    disabled={busy}
+                  >
+                    Replay
+                  </button>
                   <button
                     type="button"
                     onClick={() => void incidentToRegression(incident.incident_id)}
@@ -638,6 +737,29 @@ export default function ControlRoom({
             ))}
             {incidents.length === 0 && <p className="empty">No incidents.</p>}
           </div>
+          {incidentReplay && (
+            <div className="incident-replay">
+              <h3>Replay: {incidentReplay.summary.capability_id}</h3>
+              <p className="muted">
+                {incidentReplay.summary.violation_type} - {incidentReplay.summary.event_count} event(s)
+              </p>
+              <ol className="timeline-mini">
+                {incidentReplay.timeline.slice(0, 5).map((step) => (
+                  <li key={step.event_id}>
+                    <strong>{step.decision}</strong> <code>{step.tool_name}</code>
+                    <p>{step.narrative}</p>
+                  </li>
+                ))}
+              </ol>
+              <div className="gap-list">
+                {incidentReplay.recommended_actions.map((action) => (
+                  <span key={action} className="chip">
+                    {action}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </Panel>
 
         <Panel title="Loop" meta={activity[0] ?? "idle"}>

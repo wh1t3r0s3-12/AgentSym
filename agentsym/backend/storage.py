@@ -473,6 +473,24 @@ def upsert_production_incident(incident: ProductionIncident, increment: bool = T
             incident.incident_id = current.incident_id
             incident.first_seen = current.first_seen
             incident.event_count = current.event_count + 1 if increment else current.event_count
+            incident.suggested_regression_ref = incident.suggested_regression_ref or current.suggested_regression_ref
+            incident.assignee = incident.assignee or current.assignee
+            incident.resolution_regression_ref = (
+                incident.resolution_regression_ref or current.resolution_regression_ref
+            )
+            incident.resolution_note = incident.resolution_note or current.resolution_note
+            if increment:
+                if current.status == "resolved":
+                    incident.status = "regressed"
+                    incident.severity = _max_incident_severity(incident.severity, "high")
+                elif current.status in {"regressed", "escalating"}:
+                    incident.status = current.status
+                    incident.severity = _max_incident_severity(incident.severity, current.severity)
+                elif incident.event_count >= 5:
+                    incident.status = "escalating"
+                    incident.severity = _max_incident_severity(incident.severity, "high")
+                else:
+                    incident.status = current.status
         conn.execute(
             """
             INSERT INTO production_incidents (incident_id, group_key, payload, status, first_seen, last_seen)
@@ -492,6 +510,11 @@ def upsert_production_incident(incident: ProductionIncident, increment: bool = T
             ),
         )
     return incident
+
+
+def _max_incident_severity(current: str, incoming: str) -> str:
+    order = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+    return incoming if order.get(incoming, 0) > order.get(current, 0) else current
 
 
 def list_production_incidents() -> list[ProductionIncident]:

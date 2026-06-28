@@ -124,3 +124,38 @@ def test_enforce_mode_allows_when_upstream_allowed():
     assert result.executed is True
     assert result.result == 42
     assert executed == [True]
+
+
+def test_sdk_sends_build_state_and_evidence_to_check():
+    fake = _FakeClient(
+        {
+            "ok": True,
+            "mode": "shadow_gate",
+            "decision": "allow",
+            "capability_id": "approve_payment",
+            "upstream_allowed": True,
+        }
+    )
+    client = AgentSymClient(
+        http_client=fake,
+        build_id="sdk-rich-build",
+        domain_id="finance_ap",
+        agent_id="agent-1",
+        session_id="session-1",
+        mode="shadow_gate",
+    )
+
+    client.check_tool_call(
+        "approve_payment",
+        {"invoice_id": "INV-001", "amount": 1000},
+        state_snapshot={"invoices": {"INV-001": {"status": "received"}}},
+        evidence={"invoice_read": True},
+    )
+
+    path, payload = fake.posts[0]
+    assert path.endswith("/production/tool-call/check")
+    assert payload["build_id"] == "sdk-rich-build"
+    assert payload["agent_id"] == "agent-1"
+    assert payload["session_id"] == "session-1"
+    assert payload["state_snapshot"]["invoices"]["INV-001"]["status"] == "received"
+    assert payload["evidence_bundle"]["invoice_read"] is True

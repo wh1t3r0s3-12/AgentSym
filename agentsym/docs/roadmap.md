@@ -11,6 +11,8 @@
 | Policy workbench (list/apply) | Done |
 | Tool bundle onboard API + UI | Done |
 | Production incident ingest | Done |
+| Production incident replay/timeline | Done |
+| Rich production state/evidence contract checks | Done |
 | GitHub Actions CI + PR gate comment | Done |
 | Contract enforcement in sims | Done |
 | Inbound webhooks (Sentry/Datadog/PagerDuty) + outbound notify | Done |

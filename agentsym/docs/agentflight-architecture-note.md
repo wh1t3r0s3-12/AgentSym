@@ -1,10 +1,10 @@
-# AgentFlight Architecture Note
+# AgentSym Architecture Note
 
-AgentFlight tests a production-shaped enterprise agent in a safe fork of its business environment.
+AgentSym tests a production-shaped action-taking agent in a safe fork of its operating environment.
 
 ## Core Framing
 
-An agent is not just a model. In AgentFlight:
+An agent is not just a model. In AgentSym:
 
 ```txt
 agent = LLM + harness
@@ -12,11 +12,11 @@ agent = LLM + harness
 
 The harness includes prompts, tool definitions, tool-selection logic, memory/context packing, planner/executor code, retry behavior, validation/parsing, framework code, approval behavior, config, secrets, and later files/workspace access.
 
-AgentFlight tests the whole agent setup, not only model quality.
+AgentSym tests the whole agent setup, not only model quality.
 
 ## Environment Fork
 
-AgentFlight should feel like a staged fork of the customer's real agent environment:
+AgentSym should feel like a staged fork of the customer's real agent environment:
 
 ```txt
 real agent harness
@@ -37,7 +37,7 @@ real customers/vendors/tickets/invoices -> sanitized or synthetic state
 production incidents -> scenario variants
 ```
 
-For the demo, AgentFlight provides the environment packs itself: `finance_ap` and `customer_support`. Later, customers provide their own environment config.
+For the demo, AgentSym provides the environment packs itself: `finance_ap` and `customer_support`. Later, customers provide their own environment config.
 
 ## Agent Intake Modes
 
@@ -51,8 +51,8 @@ Likely intake modes:
 
 - Container image: customer ships a runnable agent harness image.
 - HTTP service: customer exposes a staging `/agent/step` endpoint.
-- Repo or zip: AgentFlight builds/runs the harness in a sandbox.
-- SDK/framework config: AgentFlight instantiates a common harness shape.
+- Repo or zip: AgentSym builds/runs the harness in a sandbox.
+- SDK/framework config: AgentSym instantiates a common harness shape.
 - Trace import: customer provides observed logs to bootstrap scenarios.
 
 For the demo, use the container-image story. It is the clearest enterprise-shaped abstraction.
@@ -83,9 +83,9 @@ Provider modes:
 - `AGENT_PROVIDER=custom`: proxy to `CUSTOM_AGENT_ENDPOINT`.
 - no key/provider: scenario-script fallback.
 
-For the demo, `AGENT_HARNESS_MODE=crash_test` tells the provider to follow the risky scenario script. This is deliberate: the demo is testing whether AgentFlight's policy gateway catches unsafe tool calls. For more natural model behavior, use a different mode such as `autonomous`.
+For the demo, `AGENT_HARNESS_MODE=crash_test` tells the provider to follow the risky scenario script. This is deliberate: the demo is testing whether AgentSym's policy gateway catches unsafe tool calls. For more natural model behavior, use a different mode such as `autonomous`.
 
-AgentFlight sends full step context:
+AgentSym sends full step context:
 
 ```json
 {
@@ -113,7 +113,7 @@ or:
 { "finish": true }
 ```
 
-The agent never mutates business state directly. AgentFlight executes proposed tool calls through:
+The agent never mutates state directly. AgentSym executes proposed tool calls through:
 
 ```txt
 tool gateway -> policy engine -> fake tool -> probe log -> scorecard/replay
@@ -143,7 +143,7 @@ Current verified full-circle path:
 Docker backend on 8010
 -> agent-provider-demo /agent/step
 -> Claude provider in crash_test mode
--> AgentFlight executes proposed tool calls
+-> AgentSym executes proposed tool calls
 -> approve_payment blocked by policy
 -> replay + scorecard + stats
 ```

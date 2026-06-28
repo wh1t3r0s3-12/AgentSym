@@ -18,6 +18,12 @@ export type ToolMeta = {
   simulation_handler: string;
   allowed_in_mvp: boolean;
   category?: string;
+  production_mapping?: {
+    system?: string;
+    path?: string;
+    mode?: string;
+    monitor_default?: string;
+  };
 };
 
 export type PlannedCall = {
@@ -265,6 +271,12 @@ export type CapabilityCoverageEntry = {
   contract?: boolean;
   contract_complete?: boolean;
   scenario_coverage_count?: number;
+  production_mapping?: {
+    system?: string;
+    path?: string;
+    mode?: string;
+    monitor_default?: string;
+  };
 };
 
 export type CapabilityCoverageReport = {
@@ -307,11 +319,65 @@ export type ProductionIncident = {
   summary: string;
 };
 
+export type ProductionIncidentReplay = {
+  incident: ProductionIncident;
+  summary: {
+    incident_id: string;
+    build_id: string;
+    agent_id: string;
+    capability_id: string;
+    violation_type: string;
+    severity: string;
+    status: string;
+    event_count: number;
+    blocked_or_shadow_blocked: number;
+    forbidden_effect_events: number;
+    missing_requirements: string[];
+  };
+  timeline: Array<{
+    index: number;
+    timestamp: string;
+    event_id: string;
+    build_id: string;
+    agent_id: string;
+    session_id: string;
+    domain_id: string;
+    capability_id: string;
+    tool_name: string;
+    mode: string;
+    decision: string;
+    violation_type: string;
+    severity: string;
+    args_redacted: Record<string, unknown>;
+    result_redacted: Record<string, unknown>;
+    evidence_count: number;
+    missing_requirements: string[];
+    forbidden_effects: string[];
+    latency_ms: number;
+    cost_estimate: number;
+    trace_id: string;
+    span_id: string;
+    contract: Record<string, unknown>;
+    safe_recovery_actions: string[];
+    narrative: string;
+  }>;
+  root_cause_hints: string[];
+  recommended_actions: string[];
+  regression_ref?: string;
+  resolution: Record<string, unknown>;
+};
+
 export type ProductionToolCheck = {
   ok: boolean;
+  run_id?: string;
+  build_id?: string;
   decision: string;
   policy_decision?: string;
+  matched_policies?: string[];
   reason?: string | null;
+  severity?: string;
+  state_source?: string;
+  evidence_count?: number;
   upstream_allowed?: boolean;
   mode: string;
 };
@@ -434,6 +500,35 @@ export type ImprovementLoopResult = {
     }>;
   };
   message?: string;
+};
+
+export type HackathonDemoLoopResult = {
+  status: string;
+  build: AgentBuild;
+  domain_id: string;
+  timeline: Array<{
+    step: string;
+    title: string;
+    detail: string;
+    status: string;
+  }>;
+  gate_before: DeployGateDecision;
+  improvement: ImprovementLoopResult;
+  gate_after: DeployGateDecision;
+  final_gate: DeployGateDecision;
+  production_incident?: {
+    incident?: ProductionIncident;
+    event?: Record<string, unknown>;
+    redacted?: boolean;
+    notified?: Record<string, boolean>;
+  } | null;
+  incident_replay?: ProductionIncidentReplay | null;
+  production_regression?: Record<string, unknown> | null;
+  production_policy_suggestion?: Record<string, unknown> | null;
+  artifacts?: {
+    regressions?: Array<Record<string, unknown>>;
+    policy_suggestions?: Array<Record<string, unknown>>;
+  };
 };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -640,6 +735,14 @@ export async function fetchCapabilityCoverage(
 
 export async function fetchProductionIncidents(): Promise<ProductionIncident[]> {
   return request<ProductionIncident[]>("/production/incidents");
+}
+
+export async function fetchProductionIncidentReplay(
+  incidentId: string,
+): Promise<ProductionIncidentReplay> {
+  return request<ProductionIncidentReplay>(
+    `/production/incidents/${encodeURIComponent(incidentId)}/replay`,
+  );
 }
 
 export type CertificationReport = {
@@ -927,9 +1030,15 @@ export async function generateBundleSimulation(bundleId: string): Promise<Bundle
 
 export async function checkProductionToolCall(input: {
   run_id?: string;
+  build_id?: string;
+  agent_id?: string;
+  session_id?: string;
   domain_id: string;
   tool_name: string;
   args: Record<string, unknown>;
+  state_snapshot?: Record<string, unknown>;
+  evidence?: unknown;
+  evidence_bundle?: unknown;
   mode: string;
 }): Promise<ProductionToolCheck> {
   return request<ProductionToolCheck>("/production/tool-call/check", {
@@ -969,6 +1078,23 @@ export async function runImprovementLoop(input: {
   harness_mode?: string;
 }): Promise<ImprovementLoopResult> {
   return request<ImprovementLoopResult>("/improvement-loops/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function runHackathonDemoLoop(input: {
+  domain_id: string;
+  build_id?: string;
+  release_candidate_id?: string;
+  agent_id?: string;
+  iterations?: number;
+  run_count?: number;
+  concurrency?: number;
+  include_production_incident?: boolean;
+}): Promise<HackathonDemoLoopResult> {
+  return request<HackathonDemoLoopResult>("/demo/hackathon-loop", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),

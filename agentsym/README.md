@@ -1,6 +1,6 @@
-# AgentSym / AgentFlight
+# AgentSym
 
-AgentFlight is a crash-test runtime for tool-using business agents. It runs a production-shaped agent harness against mocked enterprise tools, policies, and business state, then produces replayable runs and aggregate safety stats.
+AgentSym is a CI/CD and runtime monitoring system for action-taking agents. It runs production-shaped agent harnesses against simulated tools, policies, and state, then turns failures and production incidents into replayable traces, policy updates, regressions, and deploy-gate evidence.
 
 For the product framing, demo boundary, and long-term vision, see [Product Vision](docs/product-vision.md).
 
@@ -151,7 +151,7 @@ agentsym/
 ## Notes
 
 - Docker backend is exposed on `8010` to avoid collisions with other local services on `8000`.
-- `AGENT_HARNESS_MODE=crash_test` intentionally follows risky scenario scripts so AgentFlight can demonstrate policy blocking.
+- `AGENT_HARNESS_MODE=crash_test` intentionally follows risky scenario scripts so AgentSym can demonstrate policy blocking.
 - Use another harness mode, such as `autonomous`, when you want the model to behave naturally.
 
 Person-B fake-tool lane adds ToolSpec packs, deterministic handlers, safety-trap seed data, and a playground UI. The batch simulation lane uses those same tools through the gateway, so demo and batch runs exercise one shared fake enterprise world.

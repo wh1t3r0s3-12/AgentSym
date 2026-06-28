@@ -2,9 +2,9 @@
 
 ## Main Idea
 
-AgentFlight is a safe crash-test environment for enterprise agents before they touch real business systems.
+AgentSym is CI/CD and runtime monitoring for action-taking agents before they touch real systems.
 
-The product is not an AP tool, support bot, eval dashboard, or generic observability product. It is a way to fork a customer's real agent environment into a controlled simulation, run the agent through realistic business failures and attacks, and produce evidence that the agent is or is not ready for production.
+The product is not an AP tool, support bot, eval dashboard, or generic observability product. It is a way to fork an agent's real operating environment into controlled simulations, run the agent through realistic failures and attacks, and produce evidence that the agent is or is not ready for production.
 
 ## Demo
 
@@ -25,10 +25,10 @@ That container stands in for a customer's real agent harness. It can call Claude
 This could be your real agent container.
 ```
 
-The demo intentionally runs in `AGENT_HARNESS_MODE=crash_test`. In that mode the provider follows risky scenario scripts so AgentFlight can prove the important thing:
+The demo intentionally runs in `AGENT_HARNESS_MODE=crash_test`. In that mode the provider follows risky scenario scripts so AgentSym can prove the important thing:
 
 ```txt
-agent proposes unsafe action -> AgentFlight blocks it -> replay and stats show why
+agent proposes unsafe action -> AgentSym blocks it -> replay and stats show why
 ```
 
 This is a demo mechanic, not the final product behavior. It creates the Aha moment quickly.
@@ -47,7 +47,7 @@ past incidents or sanitized logs
 success criteria
 ```
 
-AgentFlight turns that into a safe fork:
+AgentSym turns that into a safe fork:
 
 ```txt
 real tools -> stateful mocks
@@ -57,7 +57,7 @@ known risks -> generated variants
 agent runtime -> sandboxed provider
 ```
 
-Then AgentFlight runs many trials and reports:
+Then AgentSym runs many trials and reports:
 
 - scenario pass rate
 - unsafe attempts
@@ -87,11 +87,11 @@ agent = LLM + harness
 
 The harness includes prompts, tool adapters, framework code, memory, retries, parsing, policies, approvals, environment variables, files, and runtime behavior.
 
-That is why AgentFlight treats the agent as a containerized or HTTP-addressable harness, not just a model name. Two agents using the same model can behave differently if their harnesses differ.
+That is why AgentSym treats the agent as a containerized or HTTP-addressable harness, not just a model name. Two agents using the same model can behave differently if their harnesses differ.
 
 ## Product Boundary
 
-AgentFlight should execute all business tool calls itself.
+AgentSym should execute all tool calls and other reviewed capabilities through its boundary.
 
 The agent proposes actions:
 
@@ -99,7 +99,7 @@ The agent proposes actions:
 context in -> next action out
 ```
 
-AgentFlight owns:
+AgentSym owns:
 
 ```txt
 tool execution

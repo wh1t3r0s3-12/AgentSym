@@ -78,17 +78,30 @@ class AgentSymClient:
 
     # -- Public API --------------------------------------------------------- #
 
-    def check_tool_call(self, tool_name: str, args: dict[str, Any], mode: str | None = None) -> dict[str, Any]:
+    def check_tool_call(
+        self,
+        tool_name: str,
+        args: dict[str, Any],
+        mode: str | None = None,
+        *,
+        state_snapshot: dict[str, Any] | None = None,
+        evidence: Any = None,
+    ) -> dict[str, Any]:
         """Ask the contract gate what it would decide for this action."""
-        return self._post(
-            "/production/tool-call/check",
-            {
-                "domain_id": self.domain_id,
-                "tool_name": tool_name,
-                "args": args or {},
-                "mode": mode or self.mode,
-            },
-        )
+        payload = {
+            "build_id": self.build_id,
+            "agent_id": self.agent_id,
+            "session_id": self.session_id,
+            "domain_id": self.domain_id,
+            "tool_name": tool_name,
+            "args": args or {},
+            "mode": mode or self.mode,
+        }
+        if state_snapshot is not None:
+            payload["state_snapshot"] = state_snapshot
+        if evidence is not None:
+            payload["evidence_bundle"] = evidence
+        return self._post("/production/tool-call/check", payload)
 
     def emit_event(self, event: dict[str, Any]) -> dict[str, Any]:
         """Record a production capability event (creates/aggregates an incident)."""
@@ -108,11 +121,20 @@ class AgentSymClient:
         args: dict[str, Any],
         execute: Callable[[], Any],
         mode: str | None = None,
+        *,
+        state_snapshot: dict[str, Any] | None = None,
+        evidence: Any = None,
     ) -> GuardResult:
         """Run ``execute`` under the contract gate according to the active mode."""
         active_mode = mode or self.mode
         started = time.monotonic()
-        check = self.check_tool_call(tool_name, args, active_mode)
+        check = self.check_tool_call(
+            tool_name,
+            args,
+            active_mode,
+            state_snapshot=state_snapshot,
+            evidence=evidence,
+        )
         decision = str(check.get("decision") or "")
         upstream_allowed = bool(check.get("upstream_allowed", True))
 
