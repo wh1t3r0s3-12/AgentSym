@@ -276,7 +276,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
             <p className="muted">Raw replays stay available for debugging and policy review.</p>
             {onOpenScenarioRuns && (
               <button type="button" className="secondary" onClick={onOpenScenarioRuns}>
-                Open Scenario Runs → inspect replays
+                Open evidence replays
               </button>
             )}
           </div>

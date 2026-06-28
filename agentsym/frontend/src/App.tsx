@@ -22,6 +22,8 @@ const tabToRoute: Record<TabId, string> = {
   playground: "/playground",
 };
 
+const showDevTools = import.meta.env.VITE_SHOW_DEV_TOOLS === "true";
+
 function currentPath() {
   return window.location.pathname === "/" ? "/" : window.location.pathname.replace(/\/$/, "");
 }
@@ -60,25 +62,25 @@ function App() {
         </button>
         <button
           type="button"
-          className={activeTab === "scenario-runs" ? "tab active" : "tab"}
-          onClick={() => navigate(tabToRoute["scenario-runs"])}
-        >
-          Scenario Runs
-        </button>
-        <button
-          type="button"
           className={activeTab === "control-room" ? "tab active" : "tab"}
           onClick={() => navigate(tabToRoute["control-room"])}
         >
           Control Room
         </button>
-        <button
-          type="button"
-          className={activeTab === "playground" ? "tab active" : "tab"}
-          onClick={() => navigate(tabToRoute.playground)}
-        >
-          Playground
-        </button>
+        {activeTab === "scenario-runs" && (
+          <button type="button" className="tab active" onClick={() => navigate(tabToRoute["scenario-runs"])}>
+            Evidence
+          </button>
+        )}
+        {showDevTools && (
+          <button
+            type="button"
+            className={activeTab === "playground" ? "tab active" : "tab"}
+            onClick={() => navigate(tabToRoute.playground)}
+          >
+            Playground
+          </button>
+        )}
       </nav>
 
       {activeTab === "agent-lab" && (

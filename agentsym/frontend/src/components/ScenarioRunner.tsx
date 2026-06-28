@@ -14,10 +14,9 @@ export default function ScenarioRunner() {
       <header className="dashboard-header">
         <div>
           <p className="eyebrow">AgentSym</p>
-          <h1>Scenario Runs</h1>
+          <h1>Evidence Replays</h1>
           <p className="subtitle">
-            Run the domain scenario suite, inspect aggregate safety stats, then drill into the
-            logs for any individual agent run.
+            Inspect replayable scenario evidence, aggregate safety stats, and logs for individual agent runs.
           </p>
         </div>
         <div className="backend-pill">
