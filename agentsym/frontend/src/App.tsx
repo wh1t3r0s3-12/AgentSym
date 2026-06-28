@@ -19,6 +19,13 @@ const TAB_IDS: TabId[] = [
   "playground",
 ];
 
+const VISIBLE_LAB_TABS: Array<{ id: TabId; label: string }> = [
+  { id: "judge-demo", label: "Deploy Gate" },
+  { id: "agent-lab", label: "Simulation Lab" },
+  { id: "control-room", label: "Production Monitor" },
+  { id: "policy-workbench", label: "Policy Loop" },
+];
+
 function App() {
   const [activeTab, setActiveTab] = useState<TabId>("judge-demo");
   const [deepLink, setDeepLink] = useState<{ jobId?: string; runId?: string }>({});
@@ -60,57 +67,23 @@ function App() {
 
   return (
     <main className="app">
-      <nav className="tab-shell" aria-label="AgentSym demo tabs">
-        <button
-          type="button"
-          className={activeTab === "judge-demo" ? "tab active" : "tab"}
-          onClick={() => selectTab("judge-demo")}
-        >
-          Judge Demo
+      <header className="lab-topbar">
+        <button type="button" className="lab-brand" onClick={() => selectTab("judge-demo")}>
+          AgentSym Lab
         </button>
-        <button
-          type="button"
-          className={activeTab === "agent-lab" ? "tab active" : "tab"}
-          onClick={() => selectTab("agent-lab")}
-        >
-          Agent Lab
-        </button>
-        <button
-          type="button"
-          className={activeTab === "scenario-runs" ? "tab active" : "tab"}
-          onClick={() => selectTab("scenario-runs")}
-        >
-          Scenario Runs
-        </button>
-        <button
-          type="button"
-          className={activeTab === "control-room" ? "tab active" : "tab"}
-          onClick={() => selectTab("control-room")}
-        >
-          Control Room
-        </button>
-        <button
-          type="button"
-          className={activeTab === "policy-workbench" ? "tab active" : "tab"}
-          onClick={() => selectTab("policy-workbench")}
-        >
-          Policy Workbench
-        </button>
-        <button
-          type="button"
-          className={activeTab === "onboard" ? "tab active" : "tab"}
-          onClick={() => selectTab("onboard")}
-        >
-          Onboard
-        </button>
-        <button
-          type="button"
-          className={activeTab === "playground" ? "tab active" : "tab"}
-          onClick={() => selectTab("playground")}
-        >
-          Playground
-        </button>
-      </nav>
+        <nav className="tab-shell" aria-label="AgentSym lab navigation">
+          {VISIBLE_LAB_TABS.map((tab) => (
+            <button
+              type="button"
+              key={tab.id}
+              className={activeTab === tab.id ? "tab active" : "tab"}
+              onClick={() => selectTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+      </header>
 
       {activeTab === "judge-demo" && (
         <JudgeDemo

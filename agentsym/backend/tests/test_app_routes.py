@@ -181,6 +181,9 @@ def test_judge_demo_rig_route_lists_engines_and_feature_checklist():
     assert {"erp_payments", "support_desk", "browser_ops", "filesystem_ops"} <= engine_ids
     assert {"simulate", "gate", "monitor", "incident", "policy", "regression", "certify"} <= feature_ids
     assert {"expectations", "simulation", "gate", "production"} <= trust_ids
+    assert "approve_payment" in payload["demo_story"]["mistake"]
+    assert "many" in payload["demo_story"]["plain_language"].lower()
+    assert "shadow" in payload["demo_story"]["production_monitoring"].lower()
     assert payload["default_build_id"]
 
 

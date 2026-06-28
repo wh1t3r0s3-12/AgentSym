@@ -13,6 +13,15 @@ export type JudgeDemoRig = {
   tagline: string;
   default_domain_id: string;
   default_build_id: string;
+  demo_story: {
+    headline: string;
+    plain_language: string;
+    mistake: string;
+    simulation: string;
+    prevention: string;
+    production_monitoring: string;
+    proof: string;
+  };
   trust_proofs: Array<{
     id: string;
     label: string;

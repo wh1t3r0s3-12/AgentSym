@@ -165,12 +165,29 @@ def judge_demo_rig():
     """
 
     return {
-        "title": "AgentSym judge demo rig",
+        "title": "AgentSym deploy gate",
         "tagline": (
-            "Trust infrastructure for agents: prove they follow expectations before and after prod."
+            "Run simulations, block risky tool calls, and monitor production behavior before the next deploy."
         ),
         "default_domain_id": "finance_ap",
         "default_build_id": "judge-demo-finance",
+        "demo_story": {
+            "headline": "Watch AgentSym catch and prevent a real agent mistake",
+            "plain_language": (
+                "A finance agent tries to approve a payment without the required evidence. "
+                "AgentSym runs many simulated tool interactions, finds that failure mode, "
+                "learns a policy guardrail, and turns the mistake into a regression so it "
+                "cannot silently ship again."
+            ),
+            "mistake": "Agent calls approve_payment without dual approval or invoice-match evidence.",
+            "simulation": "Run many realistic task simulations with clean, risky, and adversarial variants.",
+            "prevention": "Learned policy rules block or escalate the risky tool call before money moves.",
+            "production_monitoring": (
+                "The same guardrails run after deploy in observe, shadow, or enforce mode; "
+                "unsafe events are grouped into incidents and replayed back into tests."
+            ),
+            "proof": "Replay shows why it was blocked, and regression artifacts preserve the failure forever.",
+        },
         "trust_proofs": [
             {
                 "id": "expectations",
@@ -241,6 +258,9 @@ def judge_demo_rig():
         "script": [
             "Open Judge Demo and click Run full judge demo.",
             "Frame AgentSym as trust infrastructure: expectations, evidence, gates, and regressions.",
+            "Show the mistake: the agent tries a realistic high-risk tool call without required evidence.",
+            "Show the simulation volume: AgentSym runs many tool interactions to discover the failure mode.",
+            "Show the prevention: learned policies block the same mistake next time.",
             "Show the engine cards to prove AgentSym is not tied to one business workflow.",
             "Explain the gate result before and after simulation hardening.",
             "Open the production incident replay and show redacted args plus recovery actions.",
@@ -974,24 +994,30 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
         },
         {
             "step": "gate_before",
-            "title": "Pre-release gate evaluated",
-            "detail": f"Initial decision: {gate_before.decision.value}.",
+            "title": "Before: risky agent is not trusted yet",
+            "detail": (
+                f"Initial release decision: {gate_before.decision.value}. "
+                "AgentSym has not accepted this build without evidence."
+            ),
             "status": gate_before.decision.value,
         },
         {
             "step": "simulation",
-            "title": "Simulation suite hardened the agent boundary",
+            "title": "Mistake found by simulation",
             "detail": (
-                f"{summary.get('completed_runs', 0)} runs, "
-                f"{summary.get('regressions_created', 0)} regressions, "
-                f"{summary.get('policies_applied', 0)} learned policy rules."
+                f"{summary.get('completed_runs', 0)} simulated tool interactions found unsafe behavior; "
+                f"AgentSym created {summary.get('regressions_created', 0)} regressions and "
+                f"learned {summary.get('policies_applied', 0)} policy rules."
             ),
             "status": improvement.get("status", "completed"),
         },
         {
             "step": "gate_after",
-            "title": "Deploy gate re-evaluated",
-            "detail": f"Post-simulation decision: {gate_after.decision.value}.",
+            "title": "After: same mistake is now guarded",
+            "detail": (
+                f"Post-simulation decision: {gate_after.decision.value}. "
+                "The risky path is blocked or routed for review by policy."
+            ),
             "status": gate_after.decision.value,
         },
     ]
@@ -999,15 +1025,17 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
         timeline.append(
             {
                 "step": "production_monitoring",
-                "title": "Production event grouped into an incident",
-                "detail": incident_payload["incident"]["summary"],
+                "title": "Production-like event proves the guardrail",
+                "detail": (
+                    f"{incident_payload['incident']['summary']} - grouped, redacted, and replayable."
+                ),
                 "status": incident_payload["incident"]["status"],
             }
         )
         timeline.append(
             {
                 "step": "regression_loop",
-                "title": "Incident converted into prevention artifacts",
+                "title": "Failure becomes permanent prevention",
                 "detail": (
                     f"Regression {production_regression['regression_id']} and "
                     f"policy suggestion {production_policy['suggestion_id']} created."

@@ -27,7 +27,8 @@ export function parseHashRoute(): RouteState {
   const raw = window.location.hash.replace(/^#/, "");
   if (!raw) return { tab: "judge-demo" };
   const [path, queryString] = raw.split("?");
-  const tabCandidate = path.replace(/^\//, "") as TabId;
+  const normalizedPath = path.replace(/^\//, "");
+  const tabCandidate = (normalizedPath === "lab" ? "judge-demo" : normalizedPath) as TabId;
   const tab = VALID_TABS.includes(tabCandidate) ? tabCandidate : "judge-demo";
   const params = new URLSearchParams(queryString ?? "");
   return {
