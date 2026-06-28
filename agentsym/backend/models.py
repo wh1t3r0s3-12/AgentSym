@@ -287,6 +287,9 @@ class ProductionIncident(BaseModel):
     resolution_regression_ref: str = ""
     resolution_note: str = ""
     summary: str = ""
+    unknown_tool: bool = False
+    tool_contract_status: str = ""
+    sample_args_shape: dict[str, Any] = Field(default_factory=dict)
 
 
 class PolicySuggestion(BaseModel):

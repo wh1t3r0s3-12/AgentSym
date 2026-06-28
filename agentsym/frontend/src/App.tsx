@@ -1,109 +1,111 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import AgentImprovementLab from "./components/AgentImprovementLab";
 import ControlRoom from "./components/ControlRoom";
 import FakeAgentDemo from "./components/FakeAgentDemo";
 import JudgeDemo from "./components/JudgeDemo";
-import PolicyWorkbench from "./components/PolicyWorkbench";
+import MarketingLanding from "./components/MarketingLanding";
 import ScenarioRunner from "./components/ScenarioRunner";
-import ToolBundleOnboard from "./components/ToolBundleOnboard";
-import { buildHashRoute, parseHashRoute, type TabId } from "./navigation";
 import "./App.css";
 
-const TAB_IDS: TabId[] = [
-  "judge-demo",
-  "agent-lab",
-  "scenario-runs",
-  "control-room",
-  "policy-workbench",
-  "onboard",
-  "playground",
+type TabId = "deploy-gate" | "simulation-lab" | "control-room" | "scenario-runs" | "playground";
+
+const routeToTab: Record<string, TabId> = {
+  "/lab": "deploy-gate",
+  "/deploy-gate": "deploy-gate",
+  "/simulation-lab": "simulation-lab",
+  "/scenario-runs": "scenario-runs",
+  "/control-room": "control-room",
+  "/playground": "playground",
+};
+
+const tabToRoute: Record<TabId, string> = {
+  "deploy-gate": "/lab",
+  "simulation-lab": "/simulation-lab",
+  "scenario-runs": "/scenario-runs",
+  "control-room": "/control-room",
+  playground: "/playground",
+};
+
+const visibleTabs: Array<{ id: TabId; label: string }> = [
+  { id: "deploy-gate", label: "Deploy Gate" },
+  { id: "simulation-lab", label: "Simulation Lab" },
+  { id: "control-room", label: "Production Monitor" },
 ];
 
-const VISIBLE_LAB_TABS: Array<{ id: TabId; label: string }> = [
-  { id: "judge-demo", label: "Deploy Gate" },
-  { id: "agent-lab", label: "Simulation Lab" },
-  { id: "control-room", label: "Production Monitor" },
-  { id: "policy-workbench", label: "Policy Loop" },
-];
+const showDevTools = import.meta.env.VITE_SHOW_DEV_TOOLS === "true";
+
+function currentPath() {
+  return window.location.pathname === "/" ? "/" : window.location.pathname.replace(/\/$/, "");
+}
 
 function App() {
-  const [activeTab, setActiveTab] = useState<TabId>("judge-demo");
-  const [deepLink, setDeepLink] = useState<{ jobId?: string; runId?: string }>({});
-
-  const syncFromHash = useCallback(() => {
-    const parsed = parseHashRoute();
-    if (TAB_IDS.includes(parsed.tab)) {
-      setActiveTab(parsed.tab);
-    }
-    setDeepLink({ jobId: parsed.jobId, runId: parsed.runId });
-  }, []);
+  const [path, setPath] = useState(currentPath);
+  const activeTab = routeToTab[path] ?? "deploy-gate";
 
   useEffect(() => {
-    syncFromHash();
-    window.addEventListener("hashchange", syncFromHash);
-    return () => window.removeEventListener("hashchange", syncFromHash);
-  }, [syncFromHash]);
+    const onPopState = () => setPath(currentPath());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
-  function openScenarioRuns(params?: { job?: string; run?: string }) {
-    window.location.hash = buildHashRoute("scenario-runs", params);
-    setActiveTab("scenario-runs");
-    setDeepLink({ jobId: params?.job, runId: params?.run });
+  function navigate(nextPath: string) {
+    window.history.pushState(null, "", nextPath);
+    setPath(nextPath);
   }
 
-  function openControlRoom() {
-    window.location.hash = buildHashRoute("control-room");
-    setActiveTab("control-room");
-  }
-
-  function openPolicyWorkbench() {
-    window.location.hash = buildHashRoute("policy-workbench");
-    setActiveTab("policy-workbench");
-  }
-
-  function selectTab(tab: TabId) {
-    window.location.hash = buildHashRoute(tab);
-    setActiveTab(tab);
+  if (path === "/") {
+    return <MarketingLanding onOpenLab={() => navigate("/lab")} />;
   }
 
   return (
     <main className="app">
       <header className="lab-topbar">
-        <button type="button" className="lab-brand" onClick={() => selectTab("judge-demo")}>
+        <button type="button" className="lab-brand" onClick={() => navigate("/")}>
           AgentSym Lab
         </button>
         <nav className="tab-shell" aria-label="AgentSym lab navigation">
-          {VISIBLE_LAB_TABS.map((tab) => (
+          <button type="button" className="tab" onClick={() => navigate("/")}>
+            Home
+          </button>
+          {visibleTabs.map((tab) => (
             <button
               type="button"
               key={tab.id}
               className={activeTab === tab.id ? "tab active" : "tab"}
-              onClick={() => selectTab(tab.id)}
+              onClick={() => navigate(tabToRoute[tab.id])}
             >
               {tab.label}
             </button>
           ))}
+          {activeTab === "scenario-runs" && (
+            <button type="button" className="tab active" onClick={() => navigate(tabToRoute["scenario-runs"])}>
+              Evidence
+            </button>
+          )}
+          {showDevTools && (
+            <button
+              type="button"
+              className={activeTab === "playground" ? "tab active" : "tab"}
+              onClick={() => navigate(tabToRoute.playground)}
+            >
+              Playground
+            </button>
+          )}
         </nav>
       </header>
 
-      {activeTab === "judge-demo" && (
+      {activeTab === "deploy-gate" && (
         <JudgeDemo
-          onOpenControlRoom={openControlRoom}
-          onOpenPolicyWorkbench={openPolicyWorkbench}
-          onOpenScenarioRuns={openScenarioRuns}
+          onOpenControlRoom={() => navigate(tabToRoute["control-room"])}
+          onOpenPolicyWorkbench={() => navigate(tabToRoute["control-room"])}
+          onOpenScenarioRuns={() => navigate(tabToRoute["scenario-runs"])}
         />
       )}
-      {activeTab === "agent-lab" && (
-        <AgentImprovementLab
-          onNavigateToScenarioRuns={openScenarioRuns}
-          onOpenControlRoom={openControlRoom}
-        />
+      {activeTab === "simulation-lab" && (
+        <AgentImprovementLab onOpenScenarioRuns={() => navigate(tabToRoute["scenario-runs"])} />
       )}
-      {activeTab === "control-room" && <ControlRoom onOpenScenarioRuns={openScenarioRuns} />}
-      {activeTab === "scenario-runs" && <ScenarioRunner deepLink={deepLink} />}
-      {activeTab === "policy-workbench" && (
-        <PolicyWorkbench buildId={`lab-${new Date().toISOString().slice(0, 10)}`} domainId="finance_ap" />
-      )}
-      {activeTab === "onboard" && <ToolBundleOnboard />}
+      {activeTab === "control-room" && <ControlRoom />}
+      {activeTab === "scenario-runs" && <ScenarioRunner />}
       {activeTab === "playground" && <FakeAgentDemo />}
     </main>
   );

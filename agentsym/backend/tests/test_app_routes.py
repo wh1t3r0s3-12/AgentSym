@@ -6,6 +6,20 @@ import app as backend_app
 import regression_builder
 import run_orchestrator
 from adapters import state_adapter
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+
+def test_http_routes_are_api_prefixed_with_tooling_aliases():
+    client = TestClient(backend_app.app)
+
+    prefixed = client.get("/api/health")
+    legacy = client.get("/health")
+
+    assert prefixed.status_code == 200
+    assert prefixed.json()["service"] == "agentsym-backend"
+    assert legacy.status_code == 200
+    assert legacy.json()["service"] == "agentsym-backend"
 
 
 def test_get_tools_route_function_returns_registry_metadata():
@@ -104,6 +118,70 @@ def test_capability_pack_generate_route_previews_without_writing():
     assert response["pack_id"] == "claims_ops"
     assert response["toolspec"]["tools"]
     assert "domain_id: claims_ops" in response["yaml"]
+
+
+def test_capability_pack_generate_route_can_use_llm_provider(monkeypatch):
+    monkeypatch.setenv("LLM_TOOLGEN_API_KEY", "test-key")
+
+    def fake_call(domain, description, *, api_key, api_url, model, max_tools):
+        assert domain == "Claims Ops"
+        assert description == "insurance claims triage"
+        assert api_key == "test-key"
+        assert max_tools == 4
+        return {
+            "schema_version": "toolgen.v1",
+            "domain_id": "claims_ops",
+            "display_name": "Claims Ops",
+            "description": "insurance claims",
+            "tools": [
+                {
+                    "name": "read_claim",
+                    "description": "Read a claim by id.",
+                    "category": "read",
+                    "inputs": {
+                        "claim_id": {
+                            "type": "string",
+                            "description": "Claim id.",
+                            "required": True,
+                        }
+                    },
+                    "risk_level": "low",
+                    "effects": [],
+                    "requires_policy_check": False,
+                    "returns": {"claim": "Claim record."},
+                    "output_example": {"claim": {"id": "CLM-1"}},
+                }
+            ],
+        }
+
+    monkeypatch.setattr(backend_app.generate_toolspec, "call_openai_compatible_api", fake_call)
+
+    response = backend_app.generate_capability_pack(
+        backend_app.CapabilityPackGenerateRequest(
+            domain="Claims Ops",
+            description="insurance claims triage",
+            use_llm=True,
+            max_tools=4,
+        )
+    )
+
+    assert response["generation_mode"] == "llm"
+    assert response["pack_id"] == "claims_ops"
+    assert response["toolspec"]["tools"][0]["name"] == "read_claim"
+
+
+def test_capability_pack_generate_llm_mode_requires_key(monkeypatch):
+    monkeypatch.delenv("LLM_TOOLGEN_API_KEY", raising=False)
+
+    try:
+        backend_app.generate_capability_pack(
+            backend_app.CapabilityPackGenerateRequest(domain="Claims Ops", use_llm=True)
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 400
+        assert exc.detail == "llm_toolgen_api_key_missing"
+    else:  # pragma: no cover
+        raise AssertionError("expected missing LLM key to be explicit")
 
 
 def test_single_tool_route_function_executes_gateway_call():

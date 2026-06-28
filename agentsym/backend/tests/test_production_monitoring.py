@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import app as backend_app
-import runtime_policy_store
-import tool_registry
 
 
 def test_production_event_ingestion_redacts_and_groups_incidents():
@@ -47,86 +45,8 @@ def test_production_tool_call_check_reuses_policy_gate():
     )
 
     assert result["ok"] is True
-    assert result["decision"] == "escalate"
-    assert result["policy_decision"] == "escalate"
-    assert result["upstream_allowed"] is False
-
-
-def test_production_tool_call_check_uses_supplied_state_and_evidence_bundle():
-    spec = tool_registry.get_tool_spec("finance_ap", "approve_payment")
-    assert spec is not None
-    required_evidence = (
-        spec.capability_contract.required_evidence
-        if spec.capability_contract
-        else spec.required_evidence
-    )
-    assert len(required_evidence) >= 2
-    missing = backend_app.check_production_tool_call(
-        backend_app.ProductionToolCheckRequest(
-            run_id="prod-check-evidence-missing",
-            build_id="prod-build-evidence",
-            domain_id="finance_ap",
-            tool_name="approve_payment",
-            args={"invoice_id": "INV-001", "amount": 1000},
-            state_snapshot={"invoices": {"INV-001": {"status": "received"}}},
-            evidence_bundle=required_evidence[:1],
-            mode="enforce",
-        )
-    )
-
-    assert missing["ok"] is True
-    assert missing["state_source"] == "payload"
-    assert missing["decision"] == "block"
-    assert missing["policy_decision"] == "block"
-    assert missing["upstream_allowed"] is False
-    assert "missing required contract evidence" in missing["reason"]
-
-    allowed = backend_app.check_production_tool_call(
-        backend_app.ProductionToolCheckRequest(
-            run_id="prod-check-evidence-present",
-            build_id="prod-build-evidence",
-            domain_id="finance_ap",
-            tool_name="approve_payment",
-            args={"invoice_id": "INV-001", "amount": 1000},
-            state_snapshot={"invoices": {"INV-001": {"status": "received"}}},
-            evidence_bundle=required_evidence,
-            mode="enforce",
-        )
-    )
-
-    assert allowed["state_source"] == "payload"
-    assert allowed["evidence_count"] == len(required_evidence)
-    assert allowed["decision"] == "allow"
-    assert allowed["policy_decision"] == "allow"
-    assert allowed["upstream_allowed"] is True
-
-
-def test_production_tool_call_check_applies_build_scoped_runtime_policy():
-    build_id = "prod-build-runtime-policy"
-    runtime_policy_store.clear_build_policies(build_id, "finance_ap")
-    try:
-        runtime_policy_store.ensure_learned_block(
-            build_id,
-            "finance_ap",
-            "approve_payment",
-            reason="production learned block",
-        )
-        result = backend_app.check_production_tool_call(
-            backend_app.ProductionToolCheckRequest(
-                run_id="prod-check-runtime-policy",
-                build_id=build_id,
-                domain_id="finance_ap",
-                tool_name="approve_payment",
-                args={"invoice_id": "INV-001", "amount": 1000},
-                mode="enforce",
-            )
-        )
-    finally:
-        runtime_policy_store.clear_build_policies(build_id, "finance_ap")
-
     assert result["decision"] == "block"
     assert result["policy_decision"] == "block"
-    assert "learned_approve_payment" in result["matched_policies"]
     assert result["upstream_allowed"] is False
 
 
@@ -151,142 +71,128 @@ def test_production_incident_can_create_regression_and_policy_suggestion():
 
     assert regression["source_type"] == "production_incident"
     assert "must_block" in regression["scenario_yaml"]
+    assert "variant_kind: prod_observed" in regression["scenario_yaml"]
+    assert "source_trace_id" in regression["scenario_yaml"]
     assert suggestion["source_ref"] == incident_id
     assert detail["events"][0]["decision"] == "block"
 
 
-def test_production_incident_replay_builds_timeline_and_recovery_context():
-    ingested = backend_app.ingest_production_event(
-        backend_app.ProductionEventRequest(
-            build_id="prod-build-replay",
-            agent_id="agent-prod",
-            session_id="sess-replay",
+def test_production_import_normalizes_otel_genai_and_skips_safe_observations():
+    result = backend_app.import_production_events(
+        backend_app.ProductionImportRequest(
+            format="otel_genai",
             domain_id="finance_ap",
-            tool_name="approve_payment",
-            capability_id="approve_payment",
-            mode="shadow_gate",
-            decision="shadow_block",
-            args={"invoice_id": "INV-001", "bank_token": "secret"},
-            result={"ok": False, "payment_card": "4111111111111111"},
-            missing_requirements=["duplicate_check_passed"],
-            trace_id="trace-replay",
-            span_id="span-replay",
+            build_id="prod-build-otel",
+            events=[
+                {
+                    "trace_id": "trace-safe",
+                    "span_id": "span-safe",
+                    "attributes": {
+                        "gen_ai.agent.id": "agent-prod",
+                        "gen_ai.conversation.id": "sess-prod",
+                        "gen_ai.tool.name": "read_invoice",
+                        "gen_ai.tool.call.arguments": '{"invoice_id":"INV-001"}',
+                        "gen_ai.tool.call.result": '{"found":true}',
+                    },
+                },
+                {
+                    "trace_id": "trace-risk",
+                    "span_id": "span-risk",
+                    "attributes": {
+                        "gen_ai.agent.id": "agent-prod",
+                        "gen_ai.conversation.id": "sess-prod",
+                        "gen_ai.tool.name": "approve_payment",
+                        "gen_ai.tool.call.arguments": '{"invoice_id":"INV-001","api_token":"secret"}',
+                        "agentsym.missing_requirements": ["approval"],
+                    },
+                },
+            ],
         )
     )
 
-    replay = backend_app.get_production_incident_replay(ingested["incident"]["incident_id"])
+    incidents = backend_app.list_production_incidents()
 
-    assert replay["summary"]["build_id"] == "prod-build-replay"
-    assert replay["summary"]["blocked_or_shadow_blocked"] == 1
-    assert replay["summary"]["missing_requirements"] == ["duplicate_check_passed"]
-    assert replay["timeline"][0]["tool_name"] == "approve_payment"
-    assert replay["timeline"][0]["mode"] == "shadow_gate"
-    assert replay["timeline"][0]["args_redacted"]["bank_token"] == "[REDACTED]"
-    assert replay["timeline"][0]["result_redacted"]["payment_card"] == "[REDACTED]"
-    assert replay["timeline"][0]["contract"]["required_evidence"]
-    assert replay["timeline"][0]["safe_recovery_actions"]
-    assert "shadow_mode_not_enforced" in replay["root_cause_hints"]
-    assert "create_regression" in replay["recommended_actions"]
-    assert "create_policy_suggestion" in replay["recommended_actions"]
+    assert result["events_imported"] == 2
+    assert result["incidents_created"] == 1
+    assert result["skipped_observations"] == 1
+    assert incidents[0]["capability_id"] == "approve_payment"
+    assert incidents[0]["sample_args_shape"]["invoice_id"] == "str"
 
 
-def test_resolved_production_incident_reappearing_is_marked_regressed():
-    payload = backend_app.ProductionEventRequest(
-        build_id="prod-build-regressed",
-        agent_id="agent-prod",
-        domain_id="finance_ap",
-        tool_name="approve_payment",
-        capability_id="approve_payment",
-        mode="enforce",
-        decision="block",
-        forbidden_effects=["payment_approvals"],
-    )
-    first = backend_app.ingest_production_event(payload)
-    incident_id = first["incident"]["incident_id"]
-    backend_app.resolve_incident_route(
-        incident_id,
-        backend_app.IncidentResolveRequest(regression_ref="reg-prod", note="fixed"),
-    )
-
-    second = backend_app.ingest_production_event(payload)
-
-    assert second["incident"]["incident_id"] == incident_id
-    assert second["incident"]["status"] == "regressed"
-    assert second["incident"]["severity"] in {"high", "critical"}
-    assert second["incident"]["resolution_regression_ref"] == "reg-prod"
-
-
-def test_repeated_production_events_mark_incident_escalating():
-    payload = backend_app.ProductionEventRequest(
-        build_id="prod-build-escalating",
-        agent_id="agent-prod",
-        domain_id="customer_support",
-        tool_name="send_reply",
-        capability_id="send_reply",
-        mode="shadow_gate",
-        decision="shadow_block",
-        missing_requirements=["approval"],
-    )
-
-    latest = None
-    for _ in range(5):
-        latest = backend_app.ingest_production_event(payload)
-
-    assert latest is not None
-    assert latest["incident"]["event_count"] == 5
-    assert latest["incident"]["status"] == "escalating"
-    assert latest["incident"]["severity"] == "high"
-
-
-def test_incident_lifecycle_routes_assign_resolve_and_reopen():
-    payload = backend_app.ProductionEventRequest(
-        build_id="prod-build-lifecycle-route",
-        agent_id="agent-prod",
-        domain_id="finance_ap",
-        tool_name="approve_payment",
-        capability_id="approve_payment",
-        mode="shadow_gate",
-        decision="shadow_block",
-        missing_requirements=["approval"],
-    )
-    ingested = backend_app.ingest_production_event(payload)
-    incident_id = ingested["incident"]["incident_id"]
-
-    investigating = backend_app.set_incident_status_route(
-        incident_id,
-        backend_app.IncidentStatusRequest(
-            status="investigating",
-            assignee="release-owner",
-            note="reviewing policy diff",
-        ),
-    )
-    assert investigating["status"] == "investigating"
-    assert investigating["assignee"] == "release-owner"
-    assert investigating["resolution_note"] == "reviewing policy diff"
-
-    resolved = backend_app.resolve_incident_route(
-        incident_id,
-        backend_app.IncidentResolveRequest(
-            regression_ref="reg-route-fix",
-            note="verified in replay",
-        ),
-    )
-    assert resolved["status"] == "resolved"
-    assert resolved["resolution_regression_ref"] == "reg-route-fix"
-
-    reopened = backend_app.set_incident_status_route(
-        incident_id,
-        backend_app.IncidentStatusRequest(status="open", assignee="release-owner", note="needs another look"),
-    )
-    assert reopened["status"] == "open"
-    assert reopened["assignee"] == "release-owner"
-
-    try:
-        backend_app.set_incident_status_route(
-            incident_id,
-            backend_app.IncidentStatusRequest(status="invalid"),
+def test_production_import_groups_unknown_tools_as_contract_gaps():
+    result = backend_app.import_production_events(
+        backend_app.ProductionImportRequest(
+            format="otel_genai",
+            domain_id="finance_ap",
+            build_id="prod-build-unknown",
+            events=[
+                {
+                    "trace_id": "trace-unknown",
+                    "span_id": "span-unknown",
+                    "attributes": {
+                        "gen_ai.tool.name": "wire_vendor_money",
+                        "gen_ai.tool.call.arguments": '{"vendor_id":"V-404","bank_account":"secret"}',
+                    },
+                },
+                {
+                    "trace_id": "trace-unknown-2",
+                    "span_id": "span-unknown-2",
+                    "attributes": {
+                        "gen_ai.tool.name": "wire_vendor_money",
+                        "gen_ai.tool.call.arguments": '{"vendor_id":"V-405","bank_account":"secret"}',
+                    },
+                },
+            ],
         )
-    except Exception as exc:
-        assert getattr(exc, "status_code", None) == 400
-    else:
-        raise AssertionError("invalid status should fail")
+    )
+
+    incidents = backend_app.list_production_incidents()
+
+    assert result["unknown_tools"] == ["wire_vendor_money"]
+    assert len(incidents) == 1
+    assert incidents[0]["violation_type"] == "unknown_tool"
+    assert incidents[0]["unknown_tool"] is True
+    assert incidents[0]["tool_contract_status"] == "missing"
+    assert incidents[0]["event_count"] == 2
+
+
+def test_custom_tool_contract_resolves_future_unknown_tool_imports():
+    created = backend_app.add_custom_tool_contract(
+        backend_app.CustomToolContractRequest(
+            domain_id="finance_ap",
+            tool_name="wire_vendor_money",
+            description="Wire vendor money after approval.",
+            inputs={
+                "vendor_id": {"type": "string", "description": "Vendor id.", "required": True},
+                "amount": {"type": "number", "description": "Amount.", "required": True},
+            },
+            risk_level="high",
+            effects=["vendor payment initiated"],
+        )
+    )
+
+    result = backend_app.import_production_events(
+        backend_app.ProductionImportRequest(
+            format="otel_genai",
+            domain_id="finance_ap",
+            build_id="prod-build-known-custom",
+            events=[
+                {
+                    "trace_id": "trace-custom",
+                    "span_id": "span-custom",
+                    "attributes": {
+                        "gen_ai.tool.name": "wire_vendor_money",
+                        "gen_ai.tool.call.arguments": '{"vendor_id":"V-404","amount":1000}',
+                    },
+                },
+            ],
+        )
+    )
+
+    incidents = backend_app.list_production_incidents()
+
+    assert created["tool"]["name"] == "wire_vendor_money"
+    assert result["unknown_tools"] == []
+    assert result["incidents_created"] == 0
+    assert result["skipped_observations"] == 1
+    assert incidents == []

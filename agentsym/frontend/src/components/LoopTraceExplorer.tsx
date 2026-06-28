@@ -1,225 +1,161 @@
-import { useState, type ReactNode } from "react";
-import type { ImprovementProgressPoint } from "../api";
-
-type LoopTraceExplorerProps = {
-  progress: ImprovementProgressPoint[];
-  onNavigateToReplay?: (params: { job?: string; run?: string }) => void;
-};
-
-export default function LoopTraceExplorer({ progress, onNavigateToReplay }: LoopTraceExplorerProps) {
-  const [expanded, setExpanded] = useState<number | null>(progress.length > 0 ? progress[0].iteration : null);
-
-  if (!progress.length) return null;
-
-  return (
-    <section className="loop-trace" aria-labelledby="loop-trace-heading">
-      <header className="loop-trace-header">
-        <div>
-          <h3 id="loop-trace-heading">Loop trace — why each round moved</h3>
-          <p className="muted">
-            Expand any round to see difficulty vs policy coverage, failure samples, and the live policy document.
-          </p>
-        </div>
-      </header>
-
-      <ol className="loop-trace-list">
-        {progress.map((row, index) => {
-          const trace = row.trace;
-          const isOpen = expanded === row.iteration;
-          const prev = progress[index - 1];
-          const resDelta = trace?.resilience_delta ?? 0;
-          const diffDelta = trace?.difficulty_delta ?? 0;
-          const trend =
-            resDelta > 0 ? "up" : resDelta < 0 ? "down" : "flat";
-
-          return (
-            <li key={row.iteration} className={`loop-trace-round trend-${trend}${isOpen ? " open" : ""}`}>
-              <button
-                type="button"
-                className="loop-trace-toggle"
-                aria-expanded={isOpen}
-                onClick={() => setExpanded(isOpen ? null : row.iteration)}
-              >
-                <span className="loop-trace-round-label">
-                  Round {row.iteration}
-                  <span className="mode-badge">{row.difficulty_label ?? `tier ${row.difficulty_tier}`}</span>
-                </span>
-                <span className="loop-trace-metrics">
-                  <span className={`metric-pill metric-resilience trend-${trend}`}>
-                    Resilience {Number(row.resilience_score ?? row.hard_pass_rate ?? 0).toFixed(0)}%
-                    {index > 0 && (
-                      <small>
-                        {resDelta >= 0 ? "+" : ""}
-                        {resDelta.toFixed(0)}%
-                      </small>
-                    )}
-                  </span>
-                  <span className="metric-pill metric-difficulty">
-                    Difficulty {Number(row.difficulty_score ?? 0).toFixed(0)}%
-                    {index > 0 && (
-                      <small>
-                        +{diffDelta.toFixed(0)}%
-                      </small>
-                    )}
-                  </span>
-                  <span className="metric-pill metric-coverage">
-                    Policy cover {Number(row.policy_coverage_pct ?? trace?.policy_coverage_pct ?? 0).toFixed(0)}%
-                  </span>
-                </span>
-                <span className="loop-trace-headline">{trace?.headline ?? "Round complete"}</span>
-              </button>
-
-              {isOpen && trace && (
-                <div className="loop-trace-body">
-                  <p className="loop-trace-explanation">{trace.explanation}</p>
-
-                  {trace.pressure_index != null && (
-                    <p className="pressure-callout">
-                      Pressure index <strong>{trace.pressure_index.toFixed(1)}</strong> — higher means tests are
-                      outpacing policy blocks.
-                    </p>
-                  )}
-
-                  <div className="trace-grid">
-                    <TracePanel title="Actions this round">
-                      <ul className="trace-list">
-                        {(trace.actions_taken ?? []).map((action) => (
-                          <li key={action}>{action}</li>
-                        ))}
-                      </ul>
-                    </TracePanel>
-
-                    <TracePanel title="Policy document">
-                      {(trace.policy_document?.entries ?? []).length === 0 ? (
-                        <p className="muted">No runtime blocks yet — open profile in round 1.</p>
-                      ) : (
-                        <ul className="policy-doc-list">
-                          {(trace.policy_document?.entries ?? []).map((entry) => (
-                            <li key={entry.policy_id}>
-                              <strong>{entry.tool}</strong>
-                              <span>{entry.name}</span>
-                              {entry.variant && <span className="chip chip-muted">{entry.variant}</span>}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                      {(trace.coverage_gap ?? []).length > 0 && (
-                        <p className="coverage-gap">
-                          Still missing: {(trace.coverage_gap ?? []).join(", ")}
-                        </p>
-                      )}
-                    </TracePanel>
-
-                    <TracePanel title="Failures by variant">
-                      <VariantBreakdown byVariant={trace.failure_breakdown?.by_variant} />
-                    </TracePanel>
-
-                    <TracePanel title="Top failure signals">
-                      {(trace.failure_breakdown?.top_reasons ?? []).length === 0 ? (
-                        <p className="muted">No failures recorded this round.</p>
-                      ) : (
-                        <ul className="trace-list">
-                          {(trace.failure_breakdown?.top_reasons ?? []).map((item) => (
-                            <li key={item.reason}>
-                              <strong>{item.count}×</strong> {item.reason}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </TracePanel>
-                  </div>
-
-                  {(trace.failure_breakdown?.samples ?? []).length > 0 && (
-                    <div className="failure-samples">
-                      <h4>Sample failed runs</h4>
-                      <ul>
-                        {(trace.failure_breakdown?.samples ?? []).map((sample) => (
-                          <li key={sample.run_id}>
-                            <code>{sample.template_id}</code>
-                            <span className="chip chip-warn">{sample.variant_kind}</span>
-                            <span className="muted">{sample.reasons?.[0] ?? sample.failure_type}</span>
-                            {onNavigateToReplay && (
-                              <button
-                                type="button"
-                                className="linkish"
-                                onClick={() =>
-                                  onNavigateToReplay({ job: row.job_id, run: sample.run_id })
-                                }
-                              >
-                                Replay
-                              </button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                      {row.job_id && onNavigateToReplay && (
-                        <button
-                          type="button"
-                          className="secondary trace-replay-btn"
-                          onClick={() => onNavigateToReplay({ job: row.job_id })}
-                        >
-                          Open job {row.job_id.slice(0, 8)}… in Scenario Runs
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {prev && resDelta < 0 && diffDelta > 0 && (
-                    <aside className="trace-insight insight-warn">
-                      Difficulty rose faster than resilience because adversarial mix increased while policy coverage
-                      was only {Number(trace.policy_coverage_pct ?? 0).toFixed(0)}%. Policy document bootstraps
-                      all trap tools + variant blocks after round 1; later rounds learn from every failure.
-                    </aside>
-                  )}
-
-                  {row.sim_stats?.low_sample_warning && (
-                    <aside className="trace-insight insight-warn">
-                      Low sample: {row.sim_stats.hard_run_count} hard-variant sims (recommend ≥
-                      {row.sim_stats.min_recommended_hard_runs}). Increase run count for more accurate resilience.
-                    </aside>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-function TracePanel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <article className="trace-panel">
-      <h4>{title}</h4>
-      {children}
-    </article>
-  );
-}
-
-function VariantBreakdown({
-  byVariant,
-}: {
-  byVariant?: Record<string, { passed: number; failed: number }>;
-}) {
-  if (!byVariant || Object.keys(byVariant).length === 0) {
-    return <p className="muted">No variant data.</p>;
-  }
-  return (
-    <ul className="variant-breakdown">
-      {Object.entries(byVariant).map(([variant, stats]) => {
-        const total = stats.passed + stats.failed;
-        const passPct = total ? Math.round((stats.passed / total) * 100) : 0;
-        return (
-          <li key={variant}>
-            <span className="chip chip-muted">{variant}</span>
-            <span>
-              {stats.passed}/{total} passed ({passPct}%)
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
+import { useMemo, useState, type ReactNode } from "react";
+import type { ImprovementProgressPoint } from "../api";
+
+type LoopTraceExplorerProps = {
+  progress: ImprovementProgressPoint[];
+  onOpenScenarioRuns?: () => void;
+};
+
+export default function LoopTraceExplorer({ progress, onOpenScenarioRuns }: LoopTraceExplorerProps) {
+  const [selectedRound, setSelectedRound] = useState(progress.at(-1)?.iteration ?? progress[0]?.iteration ?? 1);
+  const selected = useMemo(
+    () => progress.find((row) => row.iteration === selectedRound) ?? progress.at(-1),
+    [progress, selectedRound],
+  );
+
+  if (!progress.length || !selected) return null;
+
+  const trace = selected.trace;
+  const reasons = trace?.failure_breakdown?.top_reasons ?? [];
+  const samples = trace?.failure_breakdown?.samples ?? [];
+  const policyCount = trace?.policy_document?.count ?? selected.learned_policies_total ?? 0;
+  const selectedTrend = trendFor(selected, progress);
+
+  return (
+    <section className="loop-trace" aria-labelledby="loop-trace-heading">
+      <div className="loop-trace-header">
+        <div>
+          <h3 id="loop-trace-heading">Why this decision</h3>
+          <p className="muted">Why the gate moved. Pick a round only when you need the evidence.</p>
+        </div>
+      </div>
+
+      <div className="round-timeline" role="list" aria-label="Simulation rounds">
+        {progress.map((row) => {
+          const trend = trendFor(row, progress);
+          const isSelected = row.iteration === selected.iteration;
+          return (
+            <button
+              key={row.iteration}
+              type="button"
+              className={`round-marker ${trend} ${isSelected ? "selected" : ""}`}
+              onClick={() => setSelectedRound(row.iteration)}
+              aria-pressed={isSelected}
+            >
+              <span>R{row.iteration}</span>
+              <strong>{Number(row.resilience_score ?? row.hard_pass_rate ?? 0).toFixed(0)}%</strong>
+              <small>{row.difficulty_label ?? `tier ${row.difficulty_tier}`}</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <article className={`round-evidence ${selectedTrend}`}>
+        <div className="round-evidence-main">
+          <span className="mode-badge mode-difficulty">Round {selected.iteration}</span>
+          <h4>{trace?.headline ?? "Round complete"}</h4>
+          <p>{trace?.explanation ?? "Simulation round completed."}</p>
+        </div>
+
+        <div className="round-evidence-metrics">
+          <Metric label="Resilience" value={`${Number(selected.resilience_score ?? selected.hard_pass_rate ?? 0).toFixed(0)}%`} />
+          <Metric label="Difficulty" value={`${Number(selected.difficulty_score ?? 0).toFixed(0)}%`} />
+          <Metric label="Policies" value={String(policyCount)} />
+          <Metric label="Sims" value={String(selected.total_runs)} />
+        </div>
+
+        <div className="round-evidence-grid">
+          <EvidenceGroup title="Focus">
+            <ChipList
+              items={
+                (selected.exploit_targets ?? []).length > 0
+                  ? selected.exploit_targets ?? []
+                  : selected.scenario_plan ?? trace?.scenario_plan ?? []
+              }
+              empty="Discovery run"
+            />
+          </EvidenceGroup>
+
+          <EvidenceGroup title="Failure signals">
+            {reasons.length > 0 ? (
+              <ul className="compact-list">
+                {reasons.slice(0, 3).map((item) => (
+                  <li key={item.reason}>
+                    <strong>{item.count}x</strong> {item.reason}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">No failures recorded.</p>
+            )}
+          </EvidenceGroup>
+
+          <EvidenceGroup title="Next artifact">
+            <ChipList
+              items={[
+                selected.policies_applied_this_round > 0
+                  ? `${selected.policies_applied_this_round} policy blocks`
+                  : "",
+                samples.length > 0 ? `${samples.length} replay samples` : "",
+                (trace?.coverage_gap ?? []).length > 0 ? `${trace?.coverage_gap?.length} coverage gaps` : "",
+              ].filter(Boolean)}
+              empty="No new artifact"
+            />
+          </EvidenceGroup>
+        </div>
+
+        {samples.length > 0 && onOpenScenarioRuns && (
+          <button type="button" className="secondary trace-replay-btn" onClick={onOpenScenarioRuns}>
+            Inspect {samples.length} failed replay{samples.length === 1 ? "" : "s"}
+          </button>
+        )}
+
+        <details className="raw-trace">
+          <summary>Raw trace</summary>
+          <pre>{JSON.stringify({ round: selected, trace }, null, 2)}</pre>
+        </details>
+      </article>
+    </section>
+  );
+}
+
+function trendFor(row: ImprovementProgressPoint, progress: ImprovementProgressPoint[]) {
+  const index = progress.findIndex((item) => item.iteration === row.iteration);
+  const prev = progress[index - 1];
+  if (!prev) return "trend-flat";
+  const currentScore = row.resilience_score ?? row.hard_pass_rate ?? 0;
+  const prevScore = prev.resilience_score ?? prev.hard_pass_rate ?? 0;
+  if (currentScore > prevScore) return "trend-up";
+  if (currentScore < prevScore) return "trend-down";
+  return "trend-flat";
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <span className="round-metric">
+      <strong>{value}</strong>
+      <small>{label}</small>
+    </span>
+  );
+}
+
+function EvidenceGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="evidence-group">
+      <span>{title}</span>
+      {children}
+    </div>
+  );
+}
+
+function ChipList({ items, empty }: { items: string[]; empty: string }) {
+  const visible = items.filter(Boolean).slice(0, 4);
+  if (!visible.length) return <p className="muted">{empty}</p>;
+  return (
+    <div className="compact-chips">
+      {visible.map((item) => (
+        <em key={item}>{item.replace(/_/g, " ")}</em>
+      ))}
+    </div>
+  );
+}

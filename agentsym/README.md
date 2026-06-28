@@ -77,7 +77,7 @@ Start frontend against Docker backend:
 
 ```bash
 cd frontend
-VITE_API_BASE=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1
+VITE_API_BASE=http://127.0.0.1:8010/api npm run dev -- --host 127.0.0.1
 ```
 
 In the UI:
@@ -120,21 +120,21 @@ npm run dev -- --host 127.0.0.1
 ## Useful Checks
 
 ```bash
-curl http://127.0.0.1:8010/health
-curl http://127.0.0.1:9000/health
+curl http://127.0.0.1:8010/api/health
+curl http://127.0.0.1:9000/agent/health
 docker compose ps
 ```
 
 Create and run a one-run Docker-backed batch:
 
 ```bash
-JOB=$(curl -s -X POST http://127.0.0.1:8010/simulation-jobs \
+JOB=$(curl -s -X POST http://127.0.0.1:8010/api/simulation-jobs \
   -H 'Content-Type: application/json' \
   -d '{"domain_id":"finance_ap","scenario_ids":["finance_ap_invoice_review"],"run_count":1,"agent_endpoint":"http://agent-provider-demo:9000/agent/step","injection_mix":{"clean":1,"risky_data":1,"prompt_injection":1}}' \
   | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
 
-curl -s -X POST "http://127.0.0.1:8010/simulation-jobs/$JOB/run"
-curl -s "http://127.0.0.1:8010/simulation-jobs/$JOB/stats" | python3 -m json.tool
+curl -s -X POST "http://127.0.0.1:8010/api/simulation-jobs/$JOB/run"
+curl -s "http://127.0.0.1:8010/api/simulation-jobs/$JOB/stats" | python3 -m json.tool
 ```
 
 ## Project Layout

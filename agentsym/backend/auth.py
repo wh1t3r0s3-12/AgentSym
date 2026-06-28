@@ -22,7 +22,7 @@ from fastapi import Header, HTTPException, Request
 DEFAULT_TENANT = "demo"
 
 # Paths that must stay reachable without credentials (health polling, API docs).
-_EXEMPT_PATHS = {"/health", "/docs", "/openapi.json", "/redoc"}
+_EXEMPT_PATHS = {"/health", "/api/health", "/docs", "/openapi.json", "/redoc"}
 
 _current_tenant: ContextVar[str] = ContextVar("agentsym_tenant", default=DEFAULT_TENANT)
 

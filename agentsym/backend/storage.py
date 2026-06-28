@@ -25,8 +25,6 @@ from models import (
 )
 
 def _resolve_db_path() -> Path:
-    """Local SQLite path. Override with AGENTSYM_DB_PATH for clean-demo resets or
-    isolated environments; defaults to the backend-local agentsym.sqlite3."""
     override = os.getenv("AGENTSYM_DB_PATH")
     if override:
         return Path(override).expanduser()
@@ -41,11 +39,6 @@ def now_iso() -> str:
 
 
 def _tenant_db_path() -> Path:
-    """Resolve the SQLite file for the active tenant.
-
-    The default ``demo`` tenant maps to ``DB_PATH`` exactly (so the demo and all
-    tests are unchanged); other tenants get a physically isolated sibling file.
-    """
     import auth
 
     tenant = auth.current_tenant()
@@ -56,18 +49,8 @@ def _tenant_db_path() -> Path:
 
 
 def connect():
-    """Open a unit-of-work connection.
-
-    Defaults to SQLite (the demo path, unchanged). When ``DATABASE_URL`` selects
-    Postgres, returns a psycopg-backed adapter exposing the same minimal API.
-    Tenants are physically isolated (separate SQLite file per tenant).
-    """
     if db.dialect() == "postgres":
         return db.connect_postgres()
-    # timeout lets concurrent writers (e.g. the parallel improvement loop) wait
-    # for the lock instead of immediately raising "database is locked"; WAL mode
-    # allows readers to proceed during writes. Both are safe for the demo and a
-    # prerequisite for the higher-concurrency production path.
     conn = sqlite3.connect(_tenant_db_path(), timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 30000")
@@ -156,6 +139,14 @@ def init_db() -> None:
               source_ref TEXT,
               created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS improvement_summaries (
+              build_id TEXT NOT NULL,
+              domain_id TEXT NOT NULL,
+              payload TEXT NOT NULL,
+              created_at TEXT NOT NULL,
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (build_id, domain_id)
+            );
             CREATE TABLE IF NOT EXISTS build_runtime_policies (
               policy_id TEXT NOT NULL,
               build_id TEXT NOT NULL,
@@ -191,13 +182,12 @@ def init_db() -> None:
               created_at TEXT NOT NULL,
               updated_at TEXT NOT NULL
             );
-            CREATE TABLE IF NOT EXISTS improvement_summaries (
-              build_id TEXT NOT NULL,
+            CREATE TABLE IF NOT EXISTS custom_tool_contracts (
               domain_id TEXT NOT NULL,
+              tool_name TEXT NOT NULL,
               payload TEXT NOT NULL,
               created_at TEXT NOT NULL,
-              updated_at TEXT NOT NULL,
-              PRIMARY KEY (build_id, domain_id)
+              PRIMARY KEY (domain_id, tool_name)
             );
             """
         )
@@ -253,8 +243,6 @@ def get_agent_build(build_id: str) -> AgentBuild | None:
 
 
 def upsert_improvement_summary(build_id: str, domain_id: str, payload: dict[str, Any]) -> None:
-    """Persist the latest improvement-loop result so the Agent Lab and the
-    certification report survive a page refresh."""
     ensure_db()
     ts = now_iso()
     with connect() as conn:
@@ -418,9 +406,9 @@ def list_policy_versions(status: str | None = None, domain_id: str | None = None
         ).fetchall()
     versions = [PolicyVersion.model_validate(json.loads(row["payload"])) for row in rows]
     if status:
-        versions = [v for v in versions if v.status == status]
+        versions = [version for version in versions if version.status == status]
     if domain_id:
-        versions = [v for v in versions if not v.domain_id or v.domain_id == domain_id]
+        versions = [version for version in versions if not version.domain_id or version.domain_id == domain_id]
     return versions
 
 
@@ -473,24 +461,6 @@ def upsert_production_incident(incident: ProductionIncident, increment: bool = T
             incident.incident_id = current.incident_id
             incident.first_seen = current.first_seen
             incident.event_count = current.event_count + 1 if increment else current.event_count
-            incident.suggested_regression_ref = incident.suggested_regression_ref or current.suggested_regression_ref
-            incident.assignee = incident.assignee or current.assignee
-            incident.resolution_regression_ref = (
-                incident.resolution_regression_ref or current.resolution_regression_ref
-            )
-            incident.resolution_note = incident.resolution_note or current.resolution_note
-            if increment:
-                if current.status == "resolved":
-                    incident.status = "regressed"
-                    incident.severity = _max_incident_severity(incident.severity, "high")
-                elif current.status in {"regressed", "escalating"}:
-                    incident.status = current.status
-                    incident.severity = _max_incident_severity(incident.severity, current.severity)
-                elif incident.event_count >= 5:
-                    incident.status = "escalating"
-                    incident.severity = _max_incident_severity(incident.severity, "high")
-                else:
-                    incident.status = current.status
         conn.execute(
             """
             INSERT INTO production_incidents (incident_id, group_key, payload, status, first_seen, last_seen)
@@ -510,11 +480,6 @@ def upsert_production_incident(incident: ProductionIncident, increment: bool = T
             ),
         )
     return incident
-
-
-def _max_incident_severity(current: str, incoming: str) -> str:
-    order = {"low": 0, "medium": 1, "high": 2, "critical": 3}
-    return incoming if order.get(incoming, 0) > order.get(current, 0) else current
 
 
 def list_production_incidents() -> list[ProductionIncident]:
@@ -614,6 +579,47 @@ def delete_tool_bundle(bundle_id: str) -> bool:
     with connect() as conn:
         cursor = conn.execute("DELETE FROM tool_bundles WHERE bundle_id = ?", (bundle_id,))
     return cursor.rowcount > 0
+
+
+def upsert_custom_tool_contract(domain_id: str, tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+    ensure_db()
+    ts = now_iso()
+    with connect() as conn:
+        existing = conn.execute(
+            "SELECT created_at FROM custom_tool_contracts WHERE domain_id = ? AND tool_name = ?",
+            (domain_id, tool_name),
+        ).fetchone()
+        created_at = existing["created_at"] if existing else ts
+        conn.execute(
+            """
+            INSERT INTO custom_tool_contracts (domain_id, tool_name, payload, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(domain_id, tool_name) DO UPDATE SET payload = excluded.payload
+            """,
+            (domain_id, tool_name, json.dumps(payload), created_at),
+        )
+    return {"domain_id": domain_id, "tool_name": tool_name, "payload": payload, "created_at": created_at}
+
+
+def list_custom_tool_contracts(domain_id: str | None = None) -> list[dict[str, Any]]:
+    ensure_db()
+    query = "SELECT domain_id, tool_name, payload, created_at FROM custom_tool_contracts"
+    params: tuple[Any, ...] = ()
+    if domain_id:
+        query += " WHERE domain_id = ?"
+        params = (domain_id,)
+    query += " ORDER BY created_at DESC"
+    with connect() as conn:
+        rows = conn.execute(query, params).fetchall()
+    return [
+        {
+            "domain_id": row["domain_id"],
+            "tool_name": row["tool_name"],
+            "payload": json.loads(row["payload"]),
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
 
 
 def _tool_bundle_row(row: sqlite3.Row) -> dict[str, Any]:

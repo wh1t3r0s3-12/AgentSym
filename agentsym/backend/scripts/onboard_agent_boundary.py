@@ -16,8 +16,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--bundle", required=True, help="AgentSym bundle id, for example support_provider.")
     parser.add_argument("--server-url", required=True, help="Base URL for the customer's tool boundary.")
     parser.add_argument("--source-type", default="mcp", choices=["mcp", "openai", "openai_tools", "openapi"])
-    parser.add_argument("--tools-path", default="/tools/list", help="Path or URL for tool discovery.")
-    parser.add_argument("--call-path", default="/tools/call", help="Path or URL for tool execution.")
+    parser.add_argument("--tools-path", default="/agent/tools/list", help="Path or URL for tool discovery.")
+    parser.add_argument("--call-path", default="/agent/tools/call", help="Path or URL for tool execution.")
     parser.add_argument("--description", default="", help="Optional human-readable bundle description.")
     parser.add_argument(
         "--schema-only",

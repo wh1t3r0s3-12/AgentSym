@@ -55,6 +55,9 @@ def _load_domain(domain_id: str) -> dict[str, ToolSpec]:
         for entry in data.get("tools", []):
             spec = _to_spec(entry)
             specs[spec.name] = spec
+    for record in _load_custom_contract_records(domain_id):
+        spec = _to_spec(record["payload"])
+        specs[spec.name] = spec
     _CACHE[domain_id] = specs
     return specs
 
@@ -222,9 +225,31 @@ def register_tool_bundle(domain_id: str, data: dict[str, Any]) -> list[ToolSpec]
     return list(specs.values())
 
 
+def register_custom_tool_contract(domain_id: str, entry: dict[str, Any], *, persist: bool = True) -> ToolSpec:
+    """Add or replace one customer-provided contract inside an existing domain."""
+    spec = _to_spec(entry)
+    specs = dict(_load_domain(domain_id))
+    specs[spec.name] = spec
+    _CACHE[domain_id] = specs
+    if persist:
+        import storage
+
+        storage.upsert_custom_tool_contract(domain_id, spec.name, entry)
+    return spec
+
+
 def clear_registered_tool_bundle(domain_id: str) -> None:
     """Test helper for removing an in-memory imported bundle."""
     _CACHE.pop(domain_id, None)
+
+
+def _load_custom_contract_records(domain_id: str) -> list[dict[str, Any]]:
+    try:
+        import storage
+
+        return storage.list_custom_tool_contracts(domain_id)
+    except Exception:  # noqa: BLE001 - custom contracts are additive only
+        return []
 
 
 def required_args(spec: ToolSpec) -> list[str]:

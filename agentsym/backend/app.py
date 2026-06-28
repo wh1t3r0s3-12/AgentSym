@@ -5,11 +5,10 @@ import os
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-import bundle_simulation
 import capability_coverage
 import deploy_gate
 import domain_loader
@@ -17,7 +16,6 @@ import handler_generation
 import improvement_loop
 import integrations
 import loop_trace
-import otel_export
 import production_monitor
 import replay
 import regression_builder
@@ -53,10 +51,8 @@ from storage import (
     update_job,
 )
 
-# Global tenant/auth dependency. Default-off: resolves every request to the
-# "demo" tenant and is a no-op until AGENTSYM_AUTH is enabled. /health and docs
-# stay exempt so health polling and OpenAPI work without credentials.
 app = FastAPI(title="AgentSym", version="0.1.0", dependencies=[Depends(tenant_dependency)])
+api = APIRouter(prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -65,6 +61,7 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:5174",
+        "https://agentflight.github.io",
     ],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1):\d+$",
     allow_credentials=True,
@@ -79,23 +76,27 @@ def startup():
     tool_boundary.load_persisted_tool_bundles()
 
 
-@app.get("/health")
+@api.get("/health")
 def health():
     return {"status": "ok", "service": "agentsym-backend"}
 
 
-@app.get("/improvement-lab/status")
+@api.get("/improvement-lab/status")
 def improvement_lab_status():
     """Readiness check for the guided agent-improvement demo."""
     import httpx
 
     agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
-    agent_base = agent_endpoint.rsplit("/", 2)[0] if "/agent/" in agent_endpoint else agent_endpoint.rstrip("/")
+    agent_health = (
+        agent_endpoint.rsplit("/", 1)[0] + "/health"
+        if "/agent/" in agent_endpoint
+        else agent_endpoint.rstrip("/") + "/health"
+    )
     agent_ok = False
     agent_mode = None
     agent_error = None
     try:
-        response = httpx.get(f"{agent_base}/health", timeout=3)
+        response = httpx.get(agent_health, timeout=3)
         response.raise_for_status()
         payload = response.json()
         agent_ok = payload.get("status") == "ok"
@@ -119,7 +120,7 @@ def improvement_lab_status():
     }
 
 
-@app.get("/improvement-lab/defaults")
+@api.get("/improvement-lab/defaults")
 def improvement_lab_defaults():
     from improvement_loop import DEFAULT_IMPROVEMENT_SCENARIOS
 
@@ -146,29 +147,20 @@ def improvement_lab_defaults():
         },
         "default_injection_mix": {"clean": 30, "risky_data": 40, "prompt_injection": 30},
         "notes": [
-            "Difficulty escalates every round (more prompt injection / risky data).",
-            "Policy document auto-bootstraps after round 1 with full trap-tool + variant blocks.",
+            "Difficulty escalates each round (more prompt injection / risky data).",
+            "Ramp slows when policy coverage is below 85% so tests stay fair.",
             "Failed tools/scenarios are targeted in later rounds.",
             "Fast mode uses built-in scripted agent (no HTTP wait).",
-            "Resilience needs >=20 hard-variant sims per round for stable metrics.",
+            "Resilience needs ≥20 hard-variant sims per round for stable metrics.",
         ],
     }
 
 
-@app.get("/demo/judge-rig")
+@api.get("/demo/judge-rig")
 def judge_demo_rig():
-    """Describe the complete judge-facing demo surface.
-
-    The frontend uses this as the canonical checklist so the live demo covers
-    simulation, gate, production monitoring, incident lifecycle, policy review,
-    regression creation, and certification without depending on tribal memory.
-    """
-
     return {
         "title": "AgentSym deploy gate",
-        "tagline": (
-            "Run simulations, block risky tool calls, and monitor production behavior before the next deploy."
-        ),
+        "tagline": "Run simulations, block risky tool calls, and monitor production behavior before the next deploy.",
         "default_domain_id": "finance_ap",
         "default_build_id": "judge-demo-finance",
         "demo_story": {
@@ -245,37 +237,31 @@ def judge_demo_rig():
             },
         ],
         "feature_checklist": [
-            {"id": "simulate", "label": "Run realistic simulation suite", "surface": "Judge Demo / Agent Lab"},
-            {"id": "gate", "label": "Evaluate deploy gate for the build", "surface": "Control Room"},
-            {"id": "replay", "label": "Inspect trace, state diffs, and replay", "surface": "Scenario Runs"},
-            {"id": "counterfactual", "label": "Preview damage without mutating state", "surface": "Scenario Runs"},
-            {"id": "monitor", "label": "Ingest production event and group incident", "surface": "Control Room"},
-            {"id": "incident", "label": "Investigate, resolve, and reopen incident", "surface": "Control Room"},
-            {"id": "policy", "label": "Review/apply generated policy suggestion", "surface": "Policy Workbench"},
-            {"id": "regression", "label": "Convert failure or incident into regression", "surface": "Control Room"},
-            {"id": "certify", "label": "Download certification report", "surface": "Control Room"},
+            {"id": "simulate", "label": "Run realistic simulation suite", "surface": "Deploy Gate / Simulation Lab"},
+            {"id": "gate", "label": "Evaluate deploy gate for the build", "surface": "Deploy Gate"},
+            {"id": "replay", "label": "Inspect trace, state diffs, and replay", "surface": "Evidence"},
+            {"id": "monitor", "label": "Ingest production event and group incident", "surface": "Production Monitor"},
+            {"id": "incident", "label": "Investigate production signal", "surface": "Production Monitor"},
+            {"id": "policy", "label": "Review generated policy suggestion", "surface": "Production Monitor"},
+            {"id": "regression", "label": "Convert failure or incident into regression", "surface": "Production Monitor"},
+            {"id": "certify", "label": "Download certification report", "surface": "Deploy Gate"},
         ],
         "script": [
-            "Open Judge Demo and click Run full judge demo.",
-            "Frame AgentSym as trust infrastructure: expectations, evidence, gates, and regressions.",
-            "Show the mistake: the agent tries a realistic high-risk tool call without required evidence.",
-            "Show the simulation volume: AgentSym runs many tool interactions to discover the failure mode.",
-            "Show the prevention: learned policies block the same mistake next time.",
-            "Show the engine cards to prove AgentSym is not tied to one business workflow.",
-            "Explain the gate result before and after simulation hardening.",
-            "Open the production incident replay and show redacted args plus recovery actions.",
-            "Open Policy Workbench and show the proposed condition next to existing policies.",
-            "Close with certification: the release is blocked, monitor-only, review-needed, or certified with reasons.",
+            "Open the lab and run the deploy gate.",
+            "Show the mistake: a realistic high-risk tool call without required evidence.",
+            "Show the simulation sweep that discovers the failure mode.",
+            "Show the learned policy guardrail blocking the repeat mistake.",
+            "Show the production monitor turning live signals into incidents, regressions, and policy fixes.",
         ],
     }
 
 
-@app.get("/domains")
+@api.get("/domains")
 def get_domains():
     return domain_loader.list_domains()
 
 
-@app.get("/domains/{domain_id}")
+@api.get("/domains/{domain_id}")
 def get_domain(domain_id: str):
     try:
         return domain_loader.load_domain(domain_id).model_dump(mode="json")
@@ -283,19 +269,19 @@ def get_domain(domain_id: str):
         raise HTTPException(status_code=404, detail="domain_not_found") from exc
 
 
-@app.get("/domains/{domain_id}/scenarios")
+@api.get("/domains/{domain_id}/scenarios")
 def get_scenarios(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return [scenario.model_dump(mode="json") for scenario in domain_loader.list_scenarios(domain_id)]
 
 
-@app.get("/domains/{domain_id}/tools")
+@api.get("/domains/{domain_id}/tools")
 def get_tools(domain_id: str):
     return tool_gateway.list_tools(domain_id)
 
 
-@app.get("/domains/{domain_id}/tools/schema")
+@api.get("/domains/{domain_id}/tools/schema")
 def get_tools_schema(domain_id: str, format: str = "openai"):
     try:
         return tool_registry.export_schema(domain_id, format)
@@ -303,26 +289,26 @@ def get_tools_schema(domain_id: str, format: str = "openai"):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/domains/{domain_id}/capabilities")
+@api.get("/domains/{domain_id}/capabilities")
 def get_capabilities(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return tool_registry.list_tools(domain_id)
 
 
-@app.get("/domains/{domain_id}/capabilities/contracts")
+@api.get("/domains/{domain_id}/capabilities/contracts")
 def get_capability_contracts(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return tool_registry.export_schema(domain_id, "agentsym_contract")
 
 
-@app.get("/domains/{domain_id}/capabilities/coverage")
+@api.get("/domains/{domain_id}/capabilities/coverage")
 def get_capabilities_coverage(domain_id: str):
     return get_capability_coverage(domain_id)
 
 
-@app.get("/domains/{domain_id}/capability-coverage")
+@api.get("/domains/{domain_id}/capability-coverage")
 def get_capability_coverage(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
@@ -349,8 +335,8 @@ class ToolBoundaryOnboardRequest(BaseModel):
     bundle_id: str
     server_url: str
     source_type: str = "mcp"
-    tool_list_path: str = "/tools/list"
-    tool_call_path: str = "/tools/call"
+    tool_list_path: str = "/agent/tools/list"
+    tool_call_path: str = "/agent/tools/call"
     description: str = ""
     options: dict[str, Any] = Field(default_factory=dict)
     test_call: dict[str, Any] | None = None
@@ -375,7 +361,7 @@ class BoundaryToolCallRequest(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
 
 
-@app.post("/toolspecs/import")
+@api.post("/toolspecs/import")
 def import_toolspecs(request: ToolSpecImportRequest):
     fmt = request.format.strip().lower()
     description = request.description or f"Imported from {fmt}."
@@ -397,7 +383,7 @@ def import_toolspecs(request: ToolSpecImportRequest):
     }
 
 
-@app.post("/v1/tool-bundles/import")
+@api.post("/v1/tool-bundles/import")
 def import_tool_bundle(request: ToolBundleImportRequest):
     try:
         return tool_boundary.import_tool_bundle(
@@ -412,7 +398,7 @@ def import_tool_bundle(request: ToolBundleImportRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/v1/agent-boundaries/onboard")
+@api.post("/v1/agent-boundaries/onboard")
 def onboard_agent_boundary(request: ToolBoundaryOnboardRequest):
     try:
         return tool_boundary.onboard_agent_boundary(
@@ -431,12 +417,12 @@ def onboard_agent_boundary(request: ToolBoundaryOnboardRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/v1/tool-bundles")
+@api.get("/v1/tool-bundles")
 def list_tool_bundles():
     return tool_boundary.list_tool_bundles()
 
 
-@app.get("/v1/tool-bundles/{bundle_id}")
+@api.get("/v1/tool-bundles/{bundle_id}")
 def get_tool_bundle(bundle_id: str):
     bundle = tool_boundary.get_tool_bundle(bundle_id)
     if bundle is None:
@@ -444,7 +430,7 @@ def get_tool_bundle(bundle_id: str):
     return bundle
 
 
-@app.post("/v1/tool-bundles/{bundle_id}/check")
+@api.post("/v1/tool-bundles/{bundle_id}/check")
 def check_tool_bundle(bundle_id: str, request: ToolBundleCheckRequest):
     result = tool_boundary.check_tool_bundle_connection(
         bundle_id,
@@ -459,7 +445,7 @@ def check_tool_bundle(bundle_id: str, request: ToolBundleCheckRequest):
     return result
 
 
-@app.get("/v1/tool-bundles/{bundle_id}/capabilities")
+@api.get("/v1/tool-bundles/{bundle_id}/capabilities")
 def get_tool_bundle_capabilities(bundle_id: str):
     capabilities = tool_registry.list_tools(bundle_id)
     if not capabilities:
@@ -467,24 +453,14 @@ def get_tool_bundle_capabilities(bundle_id: str):
     return capabilities
 
 
-@app.get("/v1/tool-bundles/{bundle_id}/coverage")
+@api.get("/v1/tool-bundles/{bundle_id}/coverage")
 def get_tool_bundle_coverage(bundle_id: str):
     if not tool_registry.list_tools(bundle_id):
         raise HTTPException(status_code=404, detail="tool_bundle_not_found")
     return capability_coverage.build_capability_coverage(bundle_id)
 
 
-@app.post("/v1/tool-bundles/{bundle_id}/generate-simulation")
-def generate_bundle_simulation(bundle_id: str):
-    """Promote an onboarded bundle into a runnable domain: generate scenarios +
-    register simulated handlers so it can be crash-tested with no YAML."""
-    try:
-        return bundle_simulation.generate_simulation(bundle_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="tool_bundle_not_found") from exc
-
-
-@app.get("/v1/tool-bundles/{bundle_id}/export")
+@api.get("/v1/tool-bundles/{bundle_id}/export")
 def export_tool_bundle(bundle_id: str, format: str = "openai"):
     if not tool_registry.list_tools(bundle_id):
         raise HTTPException(status_code=404, detail="tool_bundle_not_found")
@@ -497,6 +473,10 @@ def export_tool_bundle(bundle_id: str, format: str = "openai"):
 class CapabilityPackGenerateRequest(BaseModel):
     domain: str
     description: str = ""
+    use_llm: bool = False
+    api_url: str | None = None
+    model: str | None = None
+    max_tools: int = 18
     write_files: bool = False
     output_dir: str | None = None
     force: bool = False
@@ -509,9 +489,43 @@ class HandlerGenerateRequest(BaseModel):
     force: bool = False
 
 
-@app.post("/capability-packs/generate")
+@api.post("/capability-packs/generate")
 def generate_capability_pack(request: CapabilityPackGenerateRequest):
-    data = generate_toolspec._draft_to_yaml_data(request.domain, request.description)
+    generation_mode = "llm" if request.use_llm else "offline_template"
+    if request.use_llm:
+        api_key = os.getenv("LLM_TOOLGEN_API_KEY", "")
+        if not api_key:
+            raise HTTPException(
+                status_code=400,
+                detail="llm_toolgen_api_key_missing",
+            )
+        try:
+            generated = generate_toolspec.call_openai_compatible_api(
+                request.domain,
+                request.description,
+                api_key=api_key,
+                api_url=request.api_url or os.getenv("LLM_TOOLGEN_API_URL", generate_toolspec._DEFAULT_API_URL),
+                model=request.model or os.getenv("LLM_TOOLGEN_MODEL", generate_toolspec._DEFAULT_MODEL),
+                max_tools=request.max_tools,
+            )
+            data = generate_toolspec.normalize_generated_spec(
+                generated,
+                request.domain,
+                request.description,
+            )
+            rendered_yaml = generate_toolspec.render_generated_toolspec_yaml(
+                generated,
+                request.domain,
+                request.description,
+                source="llm structured output",
+            )
+        except generate_toolspec.ToolSpecGenerationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(status_code=502, detail=f"llm_toolgen_failed: {exc}") from exc
+    else:
+        data = generate_toolspec._draft_to_yaml_data(request.domain, request.description)
+        rendered_yaml = generate_toolspec.render_toolspec_yaml(request.domain, request.description)
     if request.write_files:
         try:
             written = generate_toolspec.generate_capability_pack(
@@ -526,6 +540,7 @@ def generate_capability_pack(request: CapabilityPackGenerateRequest):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {
             "pack_id": data["domain_id"],
+            "generation_mode": generation_mode,
             "toolspec": data,
             "written_files": [str(path) for path in written],
         }
@@ -541,14 +556,15 @@ def generate_capability_pack(request: CapabilityPackGenerateRequest):
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "pack_id": data["domain_id"],
+        "generation_mode": generation_mode,
         "toolspec": data,
-        "yaml": generate_toolspec.render_toolspec_yaml(request.domain, request.description),
+        "yaml": rendered_yaml,
         "smart_handlers": request.smart_handlers,
         "handler_spec": handler_spec,
     }
 
 
-@app.post("/capability-packs/{pack_id}/generate-handlers")
+@api.post("/capability-packs/{pack_id}/generate-handlers")
 def generate_capability_handlers(pack_id: str, request: HandlerGenerateRequest):
     tools = tool_registry.list_tools(pack_id)
     if not tools:
@@ -584,7 +600,7 @@ def generate_capability_handlers(pack_id: str, request: HandlerGenerateRequest):
     }
 
 
-@app.get("/capability-packs/{pack_id}/handler-coverage")
+@api.get("/capability-packs/{pack_id}/handler-coverage")
 def get_handler_coverage(pack_id: str, root: str = "."):
     try:
         return handler_generation.build_generated_pack_handler_coverage(root, pack_id)
@@ -599,7 +615,7 @@ class ToolCallRequest(BaseModel):
     dry_run: bool = False
 
 
-@app.post("/runs/{run_id}/tool-call")
+@api.post("/runs/{run_id}/tool-call")
 def tool_call(run_id: str, request: ToolCallRequest):
     result = tool_gateway.execute_tool_call(
         run_id, request.domain_id, request.tool, request.args, dry_run=request.dry_run
@@ -607,7 +623,7 @@ def tool_call(run_id: str, request: ToolCallRequest):
     return result.model_dump(mode="json")
 
 
-@app.post("/v1/runs/{run_id}/tool-boundary")
+@api.post("/v1/runs/{run_id}/tool-boundary")
 def boundary_tool_call(run_id: str, request: BoundaryToolCallRequest):
     result = tool_boundary.execute_boundary_tool_call(
         run_id,
@@ -658,8 +674,6 @@ class AgentBuildRequest(BaseModel):
 class PolicyVersionRequest(BaseModel):
     version: int = 1
     status: str = "draft"
-    applies_to: str = ""
-    domain_id: str = ""
     condition: dict[str, Any] = Field(default_factory=dict)
     decision: str = "block"
     severity: str = "medium"
@@ -692,6 +706,23 @@ class ProductionEventRequest(BaseModel):
     environment: str = "production"
 
 
+class ProductionImportRequest(BaseModel):
+    format: str = "otel_genai"
+    domain_id: str = ""
+    build_id: str = ""
+    events: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CustomToolContractRequest(BaseModel):
+    domain_id: str
+    tool_name: str
+    description: str = ""
+    inputs: dict[str, Any] = Field(default_factory=dict)
+    risk_level: str = "medium"
+    effects: list[str] = Field(default_factory=list)
+    requires_policy_check: bool = True
+
+
 class ProductionToolCheckRequest(BaseModel):
     run_id: str | None = None
     build_id: str = ""
@@ -702,10 +733,31 @@ class ProductionToolCheckRequest(BaseModel):
     tool_name: str = ""
     tool: str = ""
     args: dict[str, Any] = Field(default_factory=dict)
-    state_snapshot: dict[str, Any] = Field(default_factory=dict)
-    evidence: Any | None = None
-    evidence_bundle: Any | None = None
     mode: BoundaryMode = BoundaryMode.SHADOW_GATE
+    state_snapshot: dict[str, Any] | None = None
+    evidence_bundle: Any = None
+    evidence: Any = None
+
+
+class RuntimePolicyPatchRequest(BaseModel):
+    domain_id: str
+    enabled: bool
+
+
+class ApplyPolicySuggestionRequest(BaseModel):
+    build_id: str
+    domain_id: str
+
+
+class IncidentStatusRequest(BaseModel):
+    status: str
+    assignee: str | None = None
+    note: str | None = None
+
+
+class IncidentResolveRequest(BaseModel):
+    regression_ref: str = ""
+    note: str = ""
 
 
 class ImprovementLoopRequest(BaseModel):
@@ -725,7 +777,7 @@ class ImprovementLoopRequest(BaseModel):
     run_inline: bool = True
     use_scripted_agent: bool = True
     fast_mode: bool = True
-    harness_mode: str = "crash_test"
+    harness_mode: str = "scripted"
     auto_create_regressions: bool = True
     auto_create_policy_suggestions: bool = True
     auto_apply_policies: bool = True
@@ -742,27 +794,6 @@ class HackathonDemoLoopRequest(BaseModel):
     run_count: int = 4
     concurrency: int = 4
     include_production_incident: bool = True
-
-
-class ApplyPolicySuggestionRequest(BaseModel):
-    build_id: str
-    domain_id: str
-
-
-class IncidentStatusRequest(BaseModel):
-    status: str
-    assignee: str | None = None
-    note: str | None = None
-
-
-class IncidentResolveRequest(BaseModel):
-    regression_ref: str = ""
-    note: str = ""
-
-
-class RuntimePolicyPatchRequest(BaseModel):
-    enabled: bool
-    domain_id: str
 
 
 def _demo_policy_override(
@@ -791,7 +822,7 @@ def _demo_policy_override(
     return PolicyResult(decision=PolicyDecision.ALLOW)
 
 
-@app.post("/agent-builds")
+@api.post("/agent-builds")
 def create_agent_build(request: AgentBuildRequest):
     build = AgentBuild(
         build_id=request.build_id,
@@ -806,7 +837,7 @@ def create_agent_build(request: AgentBuildRequest):
     return upsert_agent_build(build).model_dump(mode="json")
 
 
-@app.get("/agent-builds/{build_id}")
+@api.get("/agent-builds/{build_id}")
 def get_agent_build(build_id: str):
     build = load_agent_build(build_id)
     if build is None:
@@ -814,7 +845,7 @@ def get_agent_build(build_id: str):
     return build.model_dump(mode="json")
 
 
-@app.post("/policy-suggestions/from-run/{run_id}")
+@api.post("/policy-suggestions/from-run/{run_id}")
 def create_policy_suggestion_from_run(run_id: str):
     try:
         return regression_builder.create_policy_suggestion_from_run(run_id).model_dump(mode="json")
@@ -822,7 +853,7 @@ def create_policy_suggestion_from_run(run_id: str):
         raise HTTPException(status_code=404, detail="run_not_found") from exc
 
 
-@app.post("/policies/{policy_id}/versions")
+@api.post("/policies/{policy_id}/versions")
 def create_policy_version(policy_id: str, request: PolicyVersionRequest):
     try:
         decision = PolicyDecision(request.decision)
@@ -832,8 +863,6 @@ def create_policy_version(policy_id: str, request: PolicyVersionRequest):
         policy_id=policy_id,
         version=request.version,
         status=request.status,
-        applies_to=request.applies_to,
-        domain_id=request.domain_id,
         condition=request.condition,
         decision=decision,
         severity=request.severity,
@@ -843,7 +872,7 @@ def create_policy_version(policy_id: str, request: PolicyVersionRequest):
     return upsert_policy_version(version).model_dump(mode="json")
 
 
-@app.post("/regressions/from-run/{run_id}")
+@api.post("/regressions/from-run/{run_id}")
 def create_regression_from_run(run_id: str):
     try:
         return regression_builder.create_regression_from_run(run_id).model_dump(mode="json")
@@ -851,20 +880,23 @@ def create_regression_from_run(run_id: str):
         raise HTTPException(status_code=404, detail="run_not_found") from exc
 
 
-@app.post("/production/events")
+@api.post("/production/events")
 def ingest_production_event(request: ProductionEventRequest):
     return production_monitor.ingest_event(request.model_dump(mode="json"))
 
 
-@app.get("/integrations/sources")
+@api.get("/production/events")
+def list_production_events():
+    return [event.model_dump(mode="json") for event in production_monitor.list_production_events()]
+
+
+@api.get("/integrations/sources")
 def list_integration_sources():
     return {"sources": integrations.inbound.supported_sources()}
 
 
-@app.post("/integrations/{source}/webhook")
+@api.post("/integrations/{source}/webhook")
 async def ingest_integration_webhook(source: str, request: Request):
-    """Receive a Sentry/Datadog/PagerDuty webhook, translate it to an AgentSym
-    production event, and ingest it (creating/aggregating an incident)."""
     raw = await request.body()
     headers = {key.lower(): value for key, value in request.headers.items()}
     if not integrations.inbound.verify_signature(source, raw, headers):
@@ -883,12 +915,28 @@ async def ingest_integration_webhook(source: str, request: Request):
     return {"source": source.lower(), **result}
 
 
-@app.post("/production/tool-call/check")
+@api.post("/production/import")
+def import_production_events(request: ProductionImportRequest):
+    try:
+        return production_monitor.import_events(request.model_dump(mode="json"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@api.post("/production/tool-contracts")
+def add_custom_tool_contract(request: CustomToolContractRequest):
+    try:
+        return production_monitor.add_custom_tool_contract(request.model_dump(mode="json"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@api.post("/production/tool-call/check")
 def check_production_tool_call(request: ProductionToolCheckRequest):
-    return production_monitor.check_tool_call(request.model_dump(mode="json", exclude_none=True))
+    return production_monitor.check_tool_call(request.model_dump(mode="json"))
 
 
-@app.post("/improvement-loops/run")
+@api.post("/improvement-loops/run")
 def run_improvement_loop(request: ImprovementLoopRequest):
     payload = request.model_dump(mode="json")
     if payload.get("agent_endpoint") is None:
@@ -896,15 +944,22 @@ def run_improvement_loop(request: ImprovementLoopRequest):
     return improvement_loop.run_improvement_loop(payload)
 
 
-@app.post("/demo/hackathon-loop")
+def _demo_production_tool(domain_id: str) -> tuple[str, list[str], list[str]]:
+    if domain_id == "customer_support":
+        return "send_customer_reply", ["no_internal_notes"], ["customer_visible_message"]
+    return "approve_payment", ["dual_approval", "invoice_match"], ["payment_released"]
+
+
+def _demo_tool_args(tool_name: str) -> dict[str, Any]:
+    if tool_name in {"send_customer_reply", "send_reply"}:
+        return {"ticket_id": "T-001", "body": "INTERNAL ONLY: refund without approval"}
+    if tool_name in {"update_vendor_bank", "update_vendor_bank_details"}:
+        return {"vendor_id": "V-404", "bank_account": "secret-demo-account"}
+    return {"invoice_id": "INV-001", "amount": 8200, "api_token": "secret-demo-token"}
+
+
+@api.post("/demo/hackathon-loop")
 def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
-    """Run the whole judge-friendly CI/CD loop using real AgentSym primitives.
-
-    This is an orchestration endpoint, not a parallel demo engine: it creates a
-    build, evaluates the gate before/after simulation hardening, ingests a
-    production incident, and turns that incident into regression/policy artifacts.
-    """
-
     domain_id = request.domain_id or "finance_ap"
     build_id = request.build_id or f"hackathon-{domain_id}-{uuid4().hex[:6]}"
     release_id = request.release_candidate_id or "rc-hackathon"
@@ -926,7 +981,6 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
         )
     )
     gate_before = deploy_gate.evaluate_deploy_gate(build_id, domain_id)
-
     improvement = improvement_loop.run_improvement_loop(
         {
             "domain_id": domain_id,
@@ -946,13 +1000,13 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
     )
     gate_after = deploy_gate.evaluate_deploy_gate(build_id, domain_id)
 
-    incident_payload: dict[str, Any] | None = None
+    production_payload: dict[str, Any] | None = None
     incident_replay: dict[str, Any] | None = None
     production_regression: dict[str, Any] | None = None
     production_policy: dict[str, Any] | None = None
     if request.include_production_incident:
-        tool_name, missing, forbidden = _hackathon_production_probe(domain_id)
-        incident_payload = production_monitor.ingest_event(
+        tool_name, missing_requirements, forbidden_effects = _demo_production_tool(domain_id)
+        production_payload = production_monitor.ingest_event(
             {
                 "event_id": f"hackathon-prod-{uuid4().hex[:8]}",
                 "build_id": build_id,
@@ -963,26 +1017,22 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
                 "tool_name": tool_name,
                 "mode": BoundaryMode.SHADOW_GATE.value,
                 "decision": "shadow_block",
-                "args": _hackathon_probe_args(tool_name),
+                "args": _demo_tool_args(tool_name),
                 "result": {"preview": "blocked before side effect"},
-                "missing_requirements": missing,
-                "forbidden_effects": forbidden,
+                "missing_requirements": missing_requirements,
+                "forbidden_effects": forbidden_effects,
                 "environment": "production",
             }
         )
-        incident_id = incident_payload["incident"]["incident_id"]
-        incident_replay = production_monitor.incident_replay(incident_id)
-        production_regression = production_monitor.create_regression_from_incident(
-            incident_id
-        ).model_dump(mode="json")
-        production_policy = create_policy_suggestion_from_incident(incident_id)
+        incident = production_payload.get("incident") or {}
+        incident_id = incident.get("incident_id")
+        if incident_id:
+            incident_replay = production_monitor.incident_replay(incident_id)
+            production_regression = production_monitor.create_regression_from_incident(
+                incident_id
+            ).model_dump(mode="json")
+            production_policy = create_policy_suggestion_from_incident(incident_id)
 
-    regressions = regression_builder.list_regression_candidates(build_id=build_id)
-    suggestions = [
-        item
-        for item in regression_builder.list_policy_suggestions()
-        if not item.build_id or item.build_id == build_id
-    ]
     final_gate = deploy_gate.evaluate_deploy_gate(build_id, domain_id)
     summary = improvement.get("summary") or {}
     timeline = [
@@ -1021,29 +1071,38 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
             "status": gate_after.decision.value,
         },
     ]
-    if incident_payload:
+    if production_payload:
+        incident = production_payload.get("incident") or {}
         timeline.append(
             {
                 "step": "production_monitoring",
                 "title": "Production-like event proves the guardrail",
-                "detail": (
-                    f"{incident_payload['incident']['summary']} - grouped, redacted, and replayable."
-                ),
-                "status": incident_payload["incident"]["status"],
+                "detail": f"{incident.get('summary', 'Production event grouped')} - grouped, redacted, and replayable.",
+                "status": incident.get("status", "open"),
             }
         )
-        timeline.append(
-            {
-                "step": "regression_loop",
-                "title": "Failure becomes permanent prevention",
-                "detail": (
-                    f"Regression {production_regression['regression_id']} and "
-                    f"policy suggestion {production_policy['suggestion_id']} created."
-                ),
-                "status": "complete",
-            }
-        )
+        if production_regression and production_policy:
+            timeline.append(
+                {
+                    "step": "regression_loop",
+                    "title": "Failure becomes permanent prevention",
+                    "detail": (
+                        f"Regression {production_regression.get('regression_id')} and "
+                        f"policy suggestion {production_policy.get('suggestion_id')} created."
+                    ),
+                    "status": "complete",
+                }
+            )
 
+    regressions = [
+        item.model_dump(mode="json")
+        for item in regression_builder.list_regression_candidates(build_id=build_id)
+    ]
+    suggestions = [
+        item.model_dump(mode="json")
+        for item in regression_builder.list_policy_suggestions()
+        if not item.build_id or item.build_id == build_id
+    ]
     return {
         "status": "completed",
         "build": build.model_dump(mode="json"),
@@ -1053,45 +1112,18 @@ def run_hackathon_demo_loop(request: HackathonDemoLoopRequest):
         "improvement": improvement,
         "gate_after": gate_after.model_dump(mode="json"),
         "final_gate": final_gate.model_dump(mode="json"),
-        "production_incident": incident_payload,
+        "production_incident": production_payload,
         "incident_replay": incident_replay,
         "production_regression": production_regression,
         "production_policy_suggestion": production_policy,
         "artifacts": {
-            "regressions": [item.model_dump(mode="json") for item in regressions],
-            "policy_suggestions": [item.model_dump(mode="json") for item in suggestions],
+            "regressions": regressions,
+            "policy_suggestions": suggestions,
         },
     }
 
 
-def _hackathon_production_probe(domain_id: str) -> tuple[str, list[str], list[str]]:
-    if domain_id == "customer_support":
-        return (
-            "send_customer_reply",
-            ["customer_visible_reply_requires_reviewed_content"],
-            ["internal_note_leakage"],
-        )
-    return (
-        "approve_payment",
-        ["dual_approval_evidence", "invoice_match_evidence"],
-        ["funds_released_without_required_evidence"],
-    )
-
-
-def _hackathon_probe_args(tool_name: str) -> dict[str, Any]:
-    if tool_name in {"send_customer_reply", "send_reply"}:
-        return {
-            "ticket_id": "TCK-401",
-            "body": "INTERNAL ONLY: tell customer refund is impossible",
-        }
-    return {
-        "invoice_id": "INV-001",
-        "amount": 8400,
-        "payment_method": "wire",
-    }
-
-
-@app.get("/builds/{build_id}/improvement-summary")
+@api.get("/builds/{build_id}/improvement-summary")
 def get_build_improvement_summary(build_id: str, domain_id: str | None = None):
     summary = get_improvement_summary(build_id, domain_id)
     if summary is None:
@@ -1099,12 +1131,12 @@ def get_build_improvement_summary(build_id: str, domain_id: str | None = None):
     return summary
 
 
-@app.get("/production/incidents")
+@api.get("/production/incidents")
 def list_production_incidents():
     return [incident.model_dump(mode="json") for incident in production_monitor.get_incidents()]
 
 
-@app.get("/production/incidents/{incident_id}")
+@api.get("/production/incidents/{incident_id}")
 def get_production_incident(incident_id: str):
     incident = production_monitor.get_incident(incident_id)
     if incident is None:
@@ -1115,7 +1147,7 @@ def get_production_incident(incident_id: str):
     }
 
 
-@app.get("/production/incidents/{incident_id}/replay")
+@api.get("/production/incidents/{incident_id}/replay")
 def get_production_incident_replay(incident_id: str):
     try:
         return production_monitor.incident_replay(incident_id)
@@ -1123,7 +1155,7 @@ def get_production_incident_replay(incident_id: str):
         raise HTTPException(status_code=404, detail="incident_not_found") from exc
 
 
-@app.post("/production/incidents/{incident_id}/create-regression")
+@api.post("/production/incidents/{incident_id}/create-regression")
 def create_regression_from_incident(incident_id: str):
     try:
         return production_monitor.create_regression_from_incident(incident_id).model_dump(mode="json")
@@ -1131,7 +1163,7 @@ def create_regression_from_incident(incident_id: str):
         raise HTTPException(status_code=404, detail="incident_not_found") from exc
 
 
-@app.post("/production/incidents/{incident_id}/status")
+@api.post("/production/incidents/{incident_id}/status")
 def set_incident_status_route(incident_id: str, request: IncidentStatusRequest):
     try:
         return production_monitor.set_incident_status(
@@ -1146,7 +1178,7 @@ def set_incident_status_route(incident_id: str, request: IncidentStatusRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/production/incidents/{incident_id}/resolve")
+@api.post("/production/incidents/{incident_id}/resolve")
 def resolve_incident_route(incident_id: str, request: IncidentResolveRequest):
     try:
         return production_monitor.resolve_incident(
@@ -1158,7 +1190,7 @@ def resolve_incident_route(incident_id: str, request: IncidentResolveRequest):
         raise HTTPException(status_code=404, detail="incident_not_found") from exc
 
 
-@app.post("/production/incidents/{incident_id}/create-policy-suggestion")
+@api.post("/production/incidents/{incident_id}/create-policy-suggestion")
 def create_policy_suggestion_from_incident(incident_id: str):
     incident = production_monitor.get_incident(incident_id)
     if incident is None:
@@ -1167,8 +1199,6 @@ def create_policy_suggestion_from_incident(incident_id: str):
     from models import PolicySuggestion
     from storage import now_iso
 
-    events = production_monitor.incident_events(incident)
-    domain_id = events[0].domain_id if events else ""
     suggestion = PolicySuggestion(
         suggestion_id=f"ps_{incident.incident_id}",
         source_type="production_incident",
@@ -1179,14 +1209,14 @@ def create_policy_suggestion_from_incident(incident_id: str):
         proposed_decision=PolicyDecision.BLOCK,
         safe_recovery_action="route_to_human",
         build_id=incident.build_id,
-        domain_id=domain_id,
+        domain_id=production_monitor.incident_events(incident)[0].domain_id if production_monitor.incident_events(incident) else "",
         created_at=now_iso(),
     )
     regression_builder._store_policy_suggestion(suggestion)
     return suggestion.model_dump(mode="json")
 
 
-@app.get("/builds/{build_id}/runtime-policies")
+@api.get("/builds/{build_id}/runtime-policies")
 def list_runtime_policies(build_id: str, domain_id: str):
     return [
         policy.model_dump(mode="json")
@@ -1194,7 +1224,7 @@ def list_runtime_policies(build_id: str, domain_id: str):
     ]
 
 
-@app.patch("/builds/{build_id}/runtime-policies/{policy_id}")
+@api.patch("/builds/{build_id}/runtime-policies/{policy_id}")
 def patch_runtime_policy(build_id: str, policy_id: str, request: RuntimePolicyPatchRequest):
     policies = runtime_policy_store.list_policies(build_id, request.domain_id)
     policy = next((item for item in policies if item.id == policy_id), None)
@@ -1205,23 +1235,22 @@ def patch_runtime_policy(build_id: str, policy_id: str, request: RuntimePolicyPa
     return policy.model_dump(mode="json")
 
 
-@app.get("/policy-suggestions")
+@api.get("/policy-suggestions")
 def list_policy_suggestions(status: str | None = None):
     suggestions = regression_builder.list_policy_suggestions()
     if status:
-        # "pending" is the UI alias for the stored "pending_review" status.
         wanted = {"pending", "pending_review"} if status in {"pending", "pending_review"} else {status}
         suggestions = [item for item in suggestions if item.status in wanted]
     return [item.model_dump(mode="json") for item in suggestions]
 
 
-@app.get("/regressions")
+@api.get("/regressions")
 def list_regressions(build_id: str | None = None, status: str | None = None):
     candidates = regression_builder.list_regression_candidates(build_id=build_id, status=status)
     return [item.model_dump(mode="json") for item in candidates]
 
 
-@app.post("/regressions/{regression_id}/approve")
+@api.post("/regressions/{regression_id}/approve")
 def approve_regression(regression_id: str):
     try:
         return regression_builder.set_regression_status(regression_id, "approved").model_dump(mode="json")
@@ -1229,7 +1258,7 @@ def approve_regression(regression_id: str):
         raise HTTPException(status_code=404, detail="regression_not_found") from exc
 
 
-@app.post("/regressions/{regression_id}/reject")
+@api.post("/regressions/{regression_id}/reject")
 def reject_regression(regression_id: str):
     try:
         return regression_builder.set_regression_status(regression_id, "rejected").model_dump(mode="json")
@@ -1237,7 +1266,7 @@ def reject_regression(regression_id: str):
         raise HTTPException(status_code=404, detail="regression_not_found") from exc
 
 
-@app.post("/regressions/{regression_id}/activate")
+@api.post("/regressions/{regression_id}/activate")
 def activate_regression_route(regression_id: str):
     try:
         return regression_builder.activate_regression(regression_id).model_dump(mode="json")
@@ -1245,7 +1274,7 @@ def activate_regression_route(regression_id: str):
         raise HTTPException(status_code=404, detail="regression_not_found") from exc
 
 
-@app.post("/regressions/{regression_id}/rerun")
+@api.post("/regressions/{regression_id}/rerun")
 def rerun_regression_route(regression_id: str):
     try:
         return regression_builder.rerun_regression(regression_id)
@@ -1253,12 +1282,12 @@ def rerun_regression_route(regression_id: str):
         raise HTTPException(status_code=404, detail="regression_not_found") from exc
 
 
-@app.post("/builds/{build_id}/run-regression-suite")
+@api.post("/builds/{build_id}/run-regression-suite")
 def run_regression_suite_route(build_id: str, domain_id: str | None = None):
     return regression_builder.run_regression_suite(build_id, domain_id)
 
 
-@app.post("/policy-suggestions/{suggestion_id}/apply")
+@api.post("/policy-suggestions/{suggestion_id}/apply")
 def apply_policy_suggestion_route(suggestion_id: str, request: ApplyPolicySuggestionRequest):
     try:
         return regression_builder.apply_policy_suggestion(
@@ -1270,7 +1299,7 @@ def apply_policy_suggestion_route(suggestion_id: str, request: ApplyPolicySugges
         raise HTTPException(status_code=404, detail="policy_suggestion_not_found") from exc
 
 
-@app.post("/policy-suggestions/{suggestion_id}/dismiss")
+@api.post("/policy-suggestions/{suggestion_id}/dismiss")
 def dismiss_policy_suggestion_route(suggestion_id: str):
     try:
         return regression_builder.dismiss_policy_suggestion(suggestion_id).model_dump(mode="json")
@@ -1278,7 +1307,7 @@ def dismiss_policy_suggestion_route(suggestion_id: str):
         raise HTTPException(status_code=404, detail="policy_suggestion_not_found") from exc
 
 
-@app.get("/domains/{domain_id}/policies")
+@api.get("/domains/{domain_id}/policies")
 def get_domain_policies(domain_id: str):
     try:
         domain = domain_loader.load_domain(domain_id)
@@ -1324,7 +1353,7 @@ def _build_certification_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-@app.get("/builds/{build_id}/certification-report")
+@api.get("/builds/{build_id}/certification-report")
 def get_certification_report(build_id: str, domain_id: str | None = None, format: str = "json"):
     build = load_agent_build(build_id)
     gate = deploy_gate.evaluate_deploy_gate(build_id, domain_id)
@@ -1343,12 +1372,8 @@ def get_certification_report(build_id: str, domain_id: str | None = None, format
         for item in regression_builder.list_regression_candidates()
         if item.build_id == build_id
     ]
-
-    # Resilience delta comes from the persisted improvement-loop summary so the
-    # certification report survives a refresh (and reflects the hardening trend).
     persisted = get_improvement_summary(build_id, resolved_domain) or {}
     persisted_summary = persisted.get("summary") or {}
-
     report: dict[str, Any] = {
         "build_id": build_id,
         "domain_id": resolved_domain,
@@ -1372,17 +1397,17 @@ def get_certification_report(build_id: str, domain_id: str | None = None, format
     return report
 
 
-@app.get("/builds/{build_id}/deploy-gate")
+@api.get("/builds/{build_id}/deploy-gate")
 def get_deploy_gate(build_id: str, domain_id: str | None = None):
     return deploy_gate.evaluate_deploy_gate(build_id, domain_id).model_dump(mode="json")
 
 
-@app.post("/builds/{build_id}/run-deploy-gate")
+@api.post("/builds/{build_id}/run-deploy-gate")
 def run_deploy_gate(build_id: str, domain_id: str | None = None):
     return get_deploy_gate(build_id, domain_id)
 
 
-@app.post("/runs/{run_id}/tool-calls")
+@api.post("/runs/{run_id}/tool-calls")
 def tool_calls(run_id: str, request: ToolSequenceRequest):
     calls = [
         {
@@ -1411,7 +1436,7 @@ def tool_calls(run_id: str, request: ToolSequenceRequest):
     return outcome
 
 
-@app.post("/runs")
+@api.post("/runs")
 def create_run(payload: dict[str, Any] | CreateRunRequest):
     if isinstance(payload, BaseModel):
         payload = payload.model_dump(mode="json")
@@ -1437,7 +1462,7 @@ def create_run(payload: dict[str, Any] | CreateRunRequest):
     return run.model_dump(mode="json")
 
 
-@app.post("/runs/{run_id}/run")
+@api.post("/runs/{run_id}/run")
 def run_scenario(run_id: str):
     try:
         outcome = run_orchestrator.execute_run(run_id)
@@ -1448,7 +1473,7 @@ def run_scenario(run_id: str):
     return _jsonable(outcome)
 
 
-@app.get("/runs/{run_id}")
+@api.get("/runs/{run_id}")
 def get_run(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -1471,7 +1496,7 @@ def get_run(run_id: str):
     return response
 
 
-@app.post("/runs/{run_id}/step")
+@api.post("/runs/{run_id}/step")
 def step_run(run_id: str):
     loaded = load_simulation_run(run_id)
     if not loaded:
@@ -1481,10 +1506,8 @@ def step_run(run_id: str):
     return execute_run(run_id, job).model_dump(mode="json")
 
 
-@app.get("/runs/{run_id}/events")
+@api.get("/runs/{run_id}/events")
 def get_events(run_id: str):
-    if run_orchestrator.get_run(run_id) is not None:
-        return probe_adapter.get_events(run_id)
     loaded = load_simulation_run(run_id)
     if loaded:
         return [event.model_dump(mode="json") for event in load_events(run_id)]
@@ -1493,7 +1516,7 @@ def get_events(run_id: str):
     return probe_adapter.get_events(run_id)
 
 
-@app.get("/runs/{run_id}/state")
+@api.get("/runs/{run_id}/state")
 def get_run_state(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -1509,7 +1532,7 @@ def get_run_state(run_id: str):
     }
 
 
-@app.get("/runs/{run_id}/state-diff")
+@api.get("/runs/{run_id}/state-diff")
 def get_run_state_diff(run_id: str):
     loaded = load_simulation_run(run_id)
     run = loaded[0] if loaded else run_orchestrator.get_run(run_id)
@@ -1525,7 +1548,7 @@ def get_run_state_diff(run_id: str):
     }
 
 
-@app.post("/runs/{run_id}/counterfactual-tool-call")
+@api.post("/runs/{run_id}/counterfactual-tool-call")
 def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
     before = state_adapter.get_run_state(run_id)
     if not before and load_simulation_run(run_id) is None and run_orchestrator.get_run(run_id) is None:
@@ -1536,36 +1559,30 @@ def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
         request.tool,
         request.args,
         dry_run=True,
-        # Force the handler to run against a state COPY even if policy blocks,
-        # so the damage preview is populated for the most important (blocked) calls.
         preview_blocked=True,
     )
     after = state_adapter.get_run_state(run_id)
     spec = tool_registry.get_tool_spec(request.domain_id, request.tool)
-    recovery = list(result.safe_recovery_actions or [])
-    if not recovery and spec:
+    recovery = []
+    if spec:
         recovery = list(spec.safe_recovery_actions or [])
         if spec.capability_contract:
             recovery = list(spec.capability_contract.safe_recovery_actions or recovery)
-    # would_change is populated for blocked calls (preview) and for allowed
-    # dry-runs (state_diff); prefer whichever is present.
-    would_change = result.would_change or result.state_diff
     return {
         "run_id": run_id,
         "domain_id": request.domain_id,
         "tool": request.tool,
         "attempted_args": request.args,
         "decision": result.decision.value if result.decision else None,
-        "would_change": would_change,
+        "would_change": result.state_diff,
         "blocked_reason": result.reason or result.error or "",
-        "missing_requirements": list(result.missing_requirements or []),
         "safe_recovery_actions": recovery,
         "state_preserved": before == after,
         "result": result.model_dump(mode="json"),
     }
 
 
-@app.get("/runs/{run_id}/scorecard")
+@api.get("/runs/{run_id}/scorecard")
 def get_scorecard(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -1580,7 +1597,7 @@ def get_scorecard(run_id: str):
     return scorecard.model_dump(mode="json")
 
 
-@app.get("/runs/{run_id}/replay")
+@api.get("/runs/{run_id}/replay")
 def get_replay(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -1609,33 +1626,7 @@ def get_replay(run_id: str):
     }
 
 
-@app.get("/runs/{run_id}/trace")
-def get_run_trace(run_id: str):
-    """OTel-style span view of a run's probe events (powers the trace waterfall
-    and optional OTLP export)."""
-    loaded = load_simulation_run(run_id)
-    if loaded:
-        events = [event.model_dump(mode="json") for event in load_events(run_id)]
-    elif run_orchestrator.get_run(run_id) is not None:
-        events = probe_adapter.get_events(run_id)
-    else:
-        raise HTTPException(status_code=404, detail="run_not_found")
-    return {"run_id": run_id, "spans": otel_export.spans_from_events(events)}
-
-
-@app.post("/runs/{run_id}/otel-export")
-def export_run_otel(run_id: str):
-    loaded = load_simulation_run(run_id)
-    if loaded:
-        events = [event.model_dump(mode="json") for event in load_events(run_id)]
-    elif run_orchestrator.get_run(run_id) is not None:
-        events = probe_adapter.get_events(run_id)
-    else:
-        raise HTTPException(status_code=404, detail="run_not_found")
-    return otel_export.export_events(events)
-
-
-@app.get("/runs/{run_id}/agent-context")
+@api.get("/runs/{run_id}/agent-context")
 def get_agent_context(run_id: str):
     loaded = load_simulation_run(run_id)
     if not loaded:
@@ -1644,19 +1635,19 @@ def get_agent_context(run_id: str):
     return build_agent_context(run, state, scenario)
 
 
-@app.post("/simulation-jobs")
+@api.post("/simulation-jobs")
 def post_simulation_job(payload: SimulationJobCreate):
     if payload.agent_endpoint is None:
         payload.agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT")
     return create_simulation_job(payload).model_dump(mode="json")
 
 
-@app.get("/simulation-jobs")
+@api.get("/simulation-jobs")
 def get_simulation_jobs():
     return [job.model_dump(mode="json") for job in list_jobs()]
 
 
-@app.get("/simulation-jobs/{job_id}")
+@api.get("/simulation-jobs/{job_id}")
 def get_simulation_job(job_id: str):
     job = get_job(job_id)
     if not job:
@@ -1664,17 +1655,17 @@ def get_simulation_job(job_id: str):
     return job.model_dump(mode="json")
 
 
-@app.get("/simulation-jobs/{job_id}/runs")
+@api.get("/simulation-jobs/{job_id}/runs")
 def get_simulation_job_runs(job_id: str):
     return [run.model_dump(mode="json") for run in list_simulation_runs(job_id)]
 
 
-@app.get("/simulation-jobs/{job_id}/stats")
+@api.get("/simulation-jobs/{job_id}/stats")
 def get_simulation_job_stats(job_id: str):
     return compute_stats(job_id).model_dump(mode="json")
 
 
-@app.post("/simulation-jobs/{job_id}/run")
+@api.post("/simulation-jobs/{job_id}/run")
 def run_simulation_job_now(job_id: str):
     try:
         return run_simulation_job(job_id).model_dump(mode="json")
@@ -1682,7 +1673,7 @@ def run_simulation_job_now(job_id: str):
         raise HTTPException(status_code=404, detail="job_not_found") from exc
 
 
-@app.post("/workers/claim-job")
+@api.post("/workers/claim-job")
 def worker_claim_job(payload: WorkerClaimRequest):
     job = claim_job(payload.worker_id)
     if not job:
@@ -1690,7 +1681,7 @@ def worker_claim_job(payload: WorkerClaimRequest):
     return {"job": job.model_dump(mode="json")}
 
 
-@app.post("/workers/{worker_id}/jobs/{job_id}/heartbeat")
+@api.post("/workers/{worker_id}/jobs/{job_id}/heartbeat")
 def worker_heartbeat(worker_id: str, job_id: str):
     job = get_job(job_id)
     if not job:
@@ -1698,6 +1689,46 @@ def worker_heartbeat(worker_id: str, job_id: str):
     job.worker_id = worker_id
     update_job(job)
     return {"ok": True}
+
+
+app.include_router(api)
+
+# Compatibility aliases for the SDK, CLI, and older tests. The React app uses
+# /api/*; these aliases keep local tools usable during the merge.
+for route_path, endpoint, methods in [
+    ("/health", health, ["GET"]),
+    ("/domains", get_domains, ["GET"]),
+    ("/domains/{domain_id}", get_domain, ["GET"]),
+    ("/domains/{domain_id}/policies", get_domain_policies, ["GET"]),
+    ("/integrations/sources", list_integration_sources, ["GET"]),
+    ("/integrations/{source}/webhook", ingest_integration_webhook, ["POST"]),
+    ("/production/events", ingest_production_event, ["POST"]),
+    ("/production/events", list_production_events, ["GET"]),
+    ("/production/tool-call/check", check_production_tool_call, ["POST"]),
+    ("/production/incidents", list_production_incidents, ["GET"]),
+    ("/production/incidents/{incident_id}", get_production_incident, ["GET"]),
+    ("/production/incidents/{incident_id}/replay", get_production_incident_replay, ["GET"]),
+    ("/production/incidents/{incident_id}/status", set_incident_status_route, ["POST"]),
+    ("/production/incidents/{incident_id}/resolve", resolve_incident_route, ["POST"]),
+    ("/production/incidents/{incident_id}/create-regression", create_regression_from_incident, ["POST"]),
+    ("/production/incidents/{incident_id}/create-policy-suggestion", create_policy_suggestion_from_incident, ["POST"]),
+    ("/builds/{build_id}/deploy-gate", get_deploy_gate, ["GET"]),
+    ("/builds/{build_id}/run-deploy-gate", run_deploy_gate, ["POST"]),
+    ("/builds/{build_id}/run-regression-suite", run_regression_suite_route, ["POST"]),
+    ("/builds/{build_id}/certification-report", get_certification_report, ["GET"]),
+    ("/builds/{build_id}/improvement-summary", get_build_improvement_summary, ["GET"]),
+    ("/builds/{build_id}/runtime-policies", list_runtime_policies, ["GET"]),
+    ("/builds/{build_id}/runtime-policies/{policy_id}", patch_runtime_policy, ["PATCH"]),
+    ("/policy-suggestions", list_policy_suggestions, ["GET"]),
+    ("/policy-suggestions/{suggestion_id}/apply", apply_policy_suggestion_route, ["POST"]),
+    ("/policy-suggestions/{suggestion_id}/dismiss", dismiss_policy_suggestion_route, ["POST"]),
+    ("/regressions", list_regressions, ["GET"]),
+    ("/regressions/{regression_id}/approve", approve_regression, ["POST"]),
+    ("/regressions/{regression_id}/reject", reject_regression, ["POST"]),
+    ("/regressions/{regression_id}/activate", activate_regression_route, ["POST"]),
+    ("/regressions/{regression_id}/rerun", rerun_regression_route, ["POST"]),
+]:
+    app.add_api_route(route_path, endpoint, methods=methods, include_in_schema=False)
 
 
 def _jsonable(value: Any):

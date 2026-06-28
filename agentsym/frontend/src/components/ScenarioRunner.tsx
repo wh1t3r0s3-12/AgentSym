@@ -20,10 +20,9 @@ export default function ScenarioRunner({ deepLink }: Props) {
       <header className="dashboard-header">
         <div>
           <p className="eyebrow">AgentSym</p>
-          <h1>Scenario Runs</h1>
+          <h1>Evidence Replays</h1>
           <p className="subtitle">
-            Run the domain scenario suite, inspect aggregate safety stats, then drill into the
-            logs for any individual agent run.
+            Inspect replayable scenario evidence, aggregate safety stats, and logs for individual agent runs.
           </p>
         </div>
         <div className="backend-pill">
@@ -87,8 +86,6 @@ export default function ScenarioRunner({ deepLink }: Props) {
           run={state.selectedRun}
           scenario={state.selectedScenario}
           replay={state.replay}
-          scorecard={state.scorecard}
-          domainId={state.domainId}
         />
       </section>
     </div>

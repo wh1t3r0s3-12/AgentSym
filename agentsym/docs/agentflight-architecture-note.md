@@ -57,6 +57,27 @@ Likely intake modes:
 
 For the demo, use the container-image story. It is the clearest enterprise-shaped abstraction.
 
+## Production Signal Import
+
+AgentFlight should also work like a Sentry-style feedback loop for agents:
+
+```txt
+production tool-call traces
+-> normalized production events
+-> grouped incidents
+-> missing ToolSpec / policy gaps
+-> regression scenarios for the next deploy gate
+```
+
+Preferred external trace shape is OpenTelemetry GenAI-style tool-call data. Internally, AgentFlight normalizes into its `ProductionCapabilityEvent` model and stores grouped `ProductionIncident` records.
+
+Important behavior:
+
+- Safe observed tool calls are stored as events but do not flood the incident inbox.
+- Blocked or shadow-blocked calls, missing evidence, forbidden effects, tool errors, and unknown tools become incidents.
+- Unknown tools are treated as tool-contract gaps. The user can generate or import a ToolSpec before turning the incident into a regression.
+- Production-derived regressions carry source incident, trace, session, redacted argument shape, and `prod_observed` variant metadata.
+
 ## Demo Runtime Shape
 
 ```txt
@@ -66,7 +87,7 @@ docker compose
   agent-provider-demo   (exposed on localhost:9000)
 
 frontend runs separately with:
-  VITE_API_BASE=http://127.0.0.1:8010
+  VITE_API_BASE=http://127.0.0.1:8010/api
 ```
 
 The agent provider container exposes:

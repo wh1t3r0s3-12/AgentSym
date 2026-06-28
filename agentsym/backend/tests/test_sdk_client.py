@@ -68,9 +68,9 @@ def test_observe_mode_runs_action_and_records_event():
     assert result.executed is True
     assert result.result == "ok"
     assert calls == [True]
-    # An incident should now exist from the emitted event.
-    incidents = api.get("/production/incidents").json()
-    assert any(i["build_id"] == "sdk-build" for i in incidents)
+    # Observe-mode allowed calls are recorded as events, not incident noise.
+    events = api.get("/production/events").json()
+    assert any(event["build_id"] == "sdk-build" for event in events)
 
 
 # --- Enforce mode blocks the real action ----------------------------------- #
