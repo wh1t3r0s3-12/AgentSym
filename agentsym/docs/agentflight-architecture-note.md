@@ -87,7 +87,7 @@ docker compose
   agent-provider-demo   (exposed on localhost:9000)
 
 frontend runs separately with:
-  VITE_API_BASE=http://127.0.0.1:8010
+  VITE_API_BASE=http://127.0.0.1:8010/api
 ```
 
 The agent provider container exposes:

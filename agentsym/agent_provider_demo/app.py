@@ -5,10 +5,11 @@ import os
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Agent Provider Demo", version="0.1.0")
+agent_api = APIRouter(prefix="/agent")
 
 
 class AgentStep(BaseModel):
@@ -28,7 +29,7 @@ class ToolBoundaryCall(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
 
 
-@app.get("/health")
+@agent_api.get("/health")
 def health():
     return {
         "status": "ok",
@@ -39,7 +40,7 @@ def health():
     }
 
 
-@app.get("/tools/list")
+@agent_api.get("/tools/list")
 def list_tools():
     """Expose a customer-owned tool surface in MCP tools/list shape."""
     return {
@@ -93,7 +94,7 @@ def list_tools():
     }
 
 
-@app.post("/tools/call")
+@agent_api.post("/tools/call")
 def call_tool(request: ToolBoundaryCall):
     """Execute the provider's normal tool boundary for AgentSym proxy demos."""
     tool_name = _normalize_tool_name(request.tool_name)
@@ -115,7 +116,7 @@ def call_tool(request: ToolBoundaryCall):
     return {"ok": False, "error": "unknown_provider_tool", "tool_name": request.tool_name}
 
 
-@app.post("/agent/step")
+@agent_api.post("/step")
 def agent_step(context: dict[str, Any]) -> AgentStep:
     provider = os.getenv("AGENT_PROVIDER", "scripted").lower()
     if provider == "custom":
@@ -334,3 +335,6 @@ def _extract_anthropic_tool_input(data: dict[str, Any]) -> dict[str, Any]:
             if isinstance(tool_input, dict):
                 return tool_input
     raise ValueError("Anthropic response did not contain agent_step tool input")
+
+
+app.include_router(agent_api)

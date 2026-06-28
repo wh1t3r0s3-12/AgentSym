@@ -4,6 +4,18 @@ from __future__ import annotations
 
 import app as backend_app
 from adapters import state_adapter
+from fastapi.testclient import TestClient
+
+
+def test_http_routes_are_api_prefixed_only():
+    client = TestClient(backend_app.app)
+
+    prefixed = client.get("/api/health")
+    legacy = client.get("/health")
+
+    assert prefixed.status_code == 200
+    assert prefixed.json()["service"] == "agentsym-backend"
+    assert legacy.status_code == 404
 
 
 def test_get_tools_route_function_returns_registry_metadata():

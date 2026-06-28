@@ -128,8 +128,8 @@ def onboard_agent_boundary(
     server_url: str,
     *,
     source_type: str = "mcp",
-    tool_list_path: str = "/tools/list",
-    tool_call_path: str = "/tools/call",
+    tool_list_path: str = "/agent/tools/list",
+    tool_call_path: str = "/agent/tools/call",
     description: str = "",
     options: dict[str, Any] | None = None,
     test_call: dict[str, Any] | None = None,
@@ -382,7 +382,7 @@ def _resolve_import_payload(source_type: str, source: Any) -> Any:
             return source
         server_url = str(source.get("server_url") or source.get("tools_url") or "").rstrip("/")
         if server_url:
-            tools_url = server_url if server_url.endswith("/tools/list") else f"{server_url}/tools/list"
+            tools_url = server_url if server_url.endswith("/tools/list") else f"{server_url}/agent/tools/list"
             response = httpx.get(tools_url, timeout=float(source.get("timeout_seconds") or 10))
             response.raise_for_status()
             return response.json()

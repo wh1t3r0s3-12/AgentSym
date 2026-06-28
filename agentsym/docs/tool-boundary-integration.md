@@ -16,8 +16,8 @@ replacing the customer's agent runtime. The MVP flow is:
 If the customer can expose two endpoints, AgentSym can connect without forking
 their agent:
 
-- `GET /tools/list`: returns MCP-style tool descriptors.
-- `POST /tools/call`: executes the customer's normal tool boundary.
+- `GET /agent/tools/list`: returns MCP-style tool descriptors.
+- `POST /agent/tools/call`: executes the customer's normal tool boundary.
 
 Then run one command from `agentsym/backend`:
 
@@ -29,7 +29,7 @@ python -m scripts.onboard_agent_boundary \
 
 That command:
 
-1. Discovers the customer's tools from `/tools/list`.
+1. Discovers the customer's tools from `/agent/tools/list`.
 2. Registers and persists the bundle in AgentSym.
 3. Exports OpenAI and MCP schemas so the customer's existing agent can keep its
    native tool shape.
@@ -52,7 +52,7 @@ python -m scripts.onboard_agent_boundary \
 The same path is available as one API call:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/v1/agent-boundaries/onboard \
+curl -X POST http://127.0.0.1:8000/api/v1/agent-boundaries/onboard \
   -H "content-type: application/json" \
   -d '{
     "bundle_id": "support_provider",
@@ -68,14 +68,14 @@ copy-pasteable next-step endpoints.
 Import an MCP-style boundary exposed by the demo provider:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/v1/tool-bundles/import \
+curl -X POST http://127.0.0.1:8000/api/v1/tool-bundles/import \
   -H "content-type: application/json" \
   -d '{
     "bundle_id": "support_provider",
     "source_type": "mcp",
     "source": {
       "server_url": "http://127.0.0.1:9000",
-      "tool_call_endpoint": "http://127.0.0.1:9000/tools/call"
+      "tool_call_endpoint": "http://127.0.0.1:9000/agent/tools/call"
     },
     "options": {
       "mode": "proxy"
@@ -89,21 +89,21 @@ reloaded when the backend starts.
 List or inspect bundles:
 
 ```bash
-curl http://127.0.0.1:8000/v1/tool-bundles
-curl http://127.0.0.1:8000/v1/tool-bundles/support_provider
+curl http://127.0.0.1:8000/api/v1/tool-bundles
+curl http://127.0.0.1:8000/api/v1/tool-bundles/support_provider
 ```
 
 Export tools back to an agent in its native format:
 
 ```bash
-curl "http://127.0.0.1:8000/v1/tool-bundles/support_provider/export?format=openai"
-curl "http://127.0.0.1:8000/v1/tool-bundles/support_provider/export?format=mcp"
+curl "http://127.0.0.1:8000/api/v1/tool-bundles/support_provider/export?format=openai"
+curl "http://127.0.0.1:8000/api/v1/tool-bundles/support_provider/export?format=mcp"
 ```
 
 Re-check the connection any time:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/v1/tool-bundles/support_provider/check \
+curl -X POST http://127.0.0.1:8000/api/v1/tool-bundles/support_provider/check \
   -H "content-type: application/json" \
   -d '{
     "test_call": {
@@ -116,7 +116,7 @@ curl -X POST http://127.0.0.1:8000/v1/tool-bundles/support_provider/check \
 Call through the boundary in observe mode:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/v1/runs/demo-run/tool-boundary \
+curl -X POST http://127.0.0.1:8000/api/v1/runs/demo-run/tool-boundary \
   -H "content-type: application/json" \
   -d '{
     "bundle_id": "support_provider",
@@ -138,8 +138,8 @@ the upstream executor is called.
 
 `agent_provider_demo` exposes:
 
-- `GET /tools/list`: MCP-shaped descriptors for provider-owned tools.
-- `POST /tools/call`: the provider's normal executor boundary.
+- `GET /agent/tools/list`: MCP-shaped descriptors for provider-owned tools.
+- `POST /agent/tools/call`: the provider's normal executor boundary.
 - `POST /agent/step`: the existing agent-step harness.
 
 The tool executor receives:

@@ -13,7 +13,7 @@ from adapters import policy_adapter, probe_adapter
 from models import BoundaryMode, PolicyDecision, PolicyResult
 
 
-def _mcp_source(call_endpoint: str = "http://provider.example/tools/call") -> dict:
+def _mcp_source(call_endpoint: str = "http://provider.example/agent/tools/call") -> dict:
     return {
         "tools": [
             {
@@ -65,7 +65,7 @@ def _mixed_mcp_source() -> dict:
                 "annotations": {"readOnlyHint": True},
             },
         ],
-        "tool_call_endpoint": "http://provider.example/tools/call",
+        "tool_call_endpoint": "http://provider.example/agent/tools/call",
     }
 
 
@@ -98,7 +98,7 @@ def test_mcp_tool_boundary_import_registers_exportable_bundle():
     assert bundle["tool_count"] == 1
     capability = bundle["capabilities"][0]
     assert capability["name"] == "send_reply"
-    assert capability["production_mapping"]["endpoint"] == "http://provider.example/tools/call"
+    assert capability["production_mapping"]["endpoint"] == "http://provider.example/agent/tools/call"
     assert capability["production_mapping"]["mode"] == "proxy"
     assert capability["production_mapping"]["external_tool_name"] == "Send Reply"
 
@@ -129,7 +129,7 @@ def test_import_persists_bundle_and_reload_registers_it(monkeypatch):
 
 def test_import_can_discover_mcp_tools_from_provider_boundary(monkeypatch):
     def fake_get(url, timeout):
-        assert url == "http://provider.example/tools/list"
+        assert url == "http://provider.example/agent/tools/list"
         assert timeout == 10
         return httpx.Response(
             200,
@@ -144,13 +144,13 @@ def test_import_can_discover_mcp_tools_from_provider_boundary(monkeypatch):
         "mcp",
         {
             "server_url": "http://provider.example",
-            "tool_call_endpoint": "http://provider.example/tools/call",
+            "tool_call_endpoint": "http://provider.example/agent/tools/call",
         },
         options={"mode": "proxy"},
     )
 
     assert bundle["capabilities"][0]["name"] == "send_reply"
-    assert bundle["capabilities"][0]["production_mapping"]["endpoint"].endswith("/tools/call")
+    assert bundle["capabilities"][0]["production_mapping"]["endpoint"].endswith("/agent/tools/call")
 
 
 def test_onboard_agent_boundary_discovers_persists_and_checks_safe_tool(monkeypatch):
@@ -159,7 +159,7 @@ def test_onboard_agent_boundary_discovers_persists_and_checks_safe_tool(monkeypa
     posted: list[dict] = []
 
     def fake_get(url, timeout):
-        assert url == "http://provider.example/tools/list"
+        assert url == "http://provider.example/agent/tools/list"
         return httpx.Response(
             200,
             json={"tools": _mixed_mcp_source()["tools"]},
@@ -188,7 +188,7 @@ def test_onboard_agent_boundary_discovers_persists_and_checks_safe_tool(monkeypa
     assert result["status"] == "ready"
     assert result["tool_count"] == 2
     assert result["connection"]["test_call"]["tool_name"] == "lookup_ticket"
-    assert posted[0]["url"] == "http://provider.example/tools/call"
+    assert posted[0]["url"] == "http://provider.example/agent/tools/call"
     assert posted[0]["json"]["tool_name"] == "lookup_ticket"
     assert posted[0]["json"]["args"] == {"ticket_id": "demo_ticket_id"}
     assert tool_boundary.get_tool_bundle("onboard_provider")["tool_count"] == 2

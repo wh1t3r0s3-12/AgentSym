@@ -90,15 +90,15 @@ http://127.0.0.1:8010
 Run the frontend against it with:
 
 ```bash
-VITE_API_BASE=http://127.0.0.1:8010 npm run dev -- --host 127.0.0.1
+VITE_API_BASE=http://127.0.0.1:8010/api npm run dev -- --host 127.0.0.1
 ```
 
 Quick health checks:
 
 ```bash
-curl http://127.0.0.1:8010/health
-curl http://127.0.0.1:9000/health
-curl http://127.0.0.1:9000/tools/list
+curl http://127.0.0.1:8010/api/health
+curl http://127.0.0.1:9000/agent/health
+curl http://127.0.0.1:9000/agent/tools/list
 ```
 
 Expected provider health in Claude mode:
@@ -146,8 +146,8 @@ The agent proposes actions. AgentFlight executes or blocks tools.
 
 The provider also exposes a demo customer tool boundary:
 
-- `GET /tools/list`: MCP-shaped tool descriptors for import.
-- `POST /tools/call`: provider-owned executor that AgentSym can proxy to.
+- `GET /agent/tools/list`: MCP-shaped tool descriptors for import.
+- `POST /agent/tools/call`: provider-owned executor that AgentSym can proxy to.
 
 AgentSym can onboard and smoke-check this boundary with one command:
 
@@ -161,7 +161,7 @@ python -m scripts.onboard_agent_boundary \
 Or through the backend API:
 
 ```bash
-curl -X POST http://127.0.0.1:8010/v1/agent-boundaries/onboard \
+curl -X POST http://127.0.0.1:8010/api/v1/agent-boundaries/onboard \
   -H "content-type: application/json" \
   -d '{
     "bundle_id": "support_provider",

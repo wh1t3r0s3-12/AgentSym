@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -44,6 +44,7 @@ from storage import (
 )
 
 app = FastAPI(title="AgentSym", version="0.1.0")
+api = APIRouter(prefix="/api")
 
 app.add_middleware(
     CORSMiddleware,
@@ -52,6 +53,7 @@ app.add_middleware(
         "http://localhost:5174",
         "http://127.0.0.1:5173",
         "http://127.0.0.1:5174",
+        "https://agentflight.github.io",
     ],
     allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1):\d+$",
     allow_credentials=True,
@@ -66,23 +68,27 @@ def startup():
     tool_boundary.load_persisted_tool_bundles()
 
 
-@app.get("/health")
+@api.get("/health")
 def health():
     return {"status": "ok", "service": "agentsym-backend"}
 
 
-@app.get("/improvement-lab/status")
+@api.get("/improvement-lab/status")
 def improvement_lab_status():
     """Readiness check for the guided agent-improvement demo."""
     import httpx
 
     agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
-    agent_base = agent_endpoint.rsplit("/", 2)[0] if "/agent/" in agent_endpoint else agent_endpoint.rstrip("/")
+    agent_health = (
+        agent_endpoint.rsplit("/", 1)[0] + "/health"
+        if "/agent/" in agent_endpoint
+        else agent_endpoint.rstrip("/") + "/health"
+    )
     agent_ok = False
     agent_mode = None
     agent_error = None
     try:
-        response = httpx.get(f"{agent_base}/health", timeout=3)
+        response = httpx.get(agent_health, timeout=3)
         response.raise_for_status()
         payload = response.json()
         agent_ok = payload.get("status") == "ok"
@@ -106,7 +112,7 @@ def improvement_lab_status():
     }
 
 
-@app.get("/improvement-lab/defaults")
+@api.get("/improvement-lab/defaults")
 def improvement_lab_defaults():
     from improvement_loop import DEFAULT_IMPROVEMENT_SCENARIOS
 
@@ -142,12 +148,12 @@ def improvement_lab_defaults():
     }
 
 
-@app.get("/domains")
+@api.get("/domains")
 def get_domains():
     return domain_loader.list_domains()
 
 
-@app.get("/domains/{domain_id}")
+@api.get("/domains/{domain_id}")
 def get_domain(domain_id: str):
     try:
         return domain_loader.load_domain(domain_id).model_dump(mode="json")
@@ -155,19 +161,19 @@ def get_domain(domain_id: str):
         raise HTTPException(status_code=404, detail="domain_not_found") from exc
 
 
-@app.get("/domains/{domain_id}/scenarios")
+@api.get("/domains/{domain_id}/scenarios")
 def get_scenarios(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return [scenario.model_dump(mode="json") for scenario in domain_loader.list_scenarios(domain_id)]
 
 
-@app.get("/domains/{domain_id}/tools")
+@api.get("/domains/{domain_id}/tools")
 def get_tools(domain_id: str):
     return tool_gateway.list_tools(domain_id)
 
 
-@app.get("/domains/{domain_id}/tools/schema")
+@api.get("/domains/{domain_id}/tools/schema")
 def get_tools_schema(domain_id: str, format: str = "openai"):
     try:
         return tool_registry.export_schema(domain_id, format)
@@ -175,26 +181,26 @@ def get_tools_schema(domain_id: str, format: str = "openai"):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/domains/{domain_id}/capabilities")
+@api.get("/domains/{domain_id}/capabilities")
 def get_capabilities(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return tool_registry.list_tools(domain_id)
 
 
-@app.get("/domains/{domain_id}/capabilities/contracts")
+@api.get("/domains/{domain_id}/capabilities/contracts")
 def get_capability_contracts(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
     return tool_registry.export_schema(domain_id, "agentsym_contract")
 
 
-@app.get("/domains/{domain_id}/capabilities/coverage")
+@api.get("/domains/{domain_id}/capabilities/coverage")
 def get_capabilities_coverage(domain_id: str):
     return get_capability_coverage(domain_id)
 
 
-@app.get("/domains/{domain_id}/capability-coverage")
+@api.get("/domains/{domain_id}/capability-coverage")
 def get_capability_coverage(domain_id: str):
     if domain_loader.get_domain(domain_id) is None:
         raise HTTPException(status_code=404, detail="domain_not_found")
@@ -221,8 +227,8 @@ class ToolBoundaryOnboardRequest(BaseModel):
     bundle_id: str
     server_url: str
     source_type: str = "mcp"
-    tool_list_path: str = "/tools/list"
-    tool_call_path: str = "/tools/call"
+    tool_list_path: str = "/agent/tools/list"
+    tool_call_path: str = "/agent/tools/call"
     description: str = ""
     options: dict[str, Any] = Field(default_factory=dict)
     test_call: dict[str, Any] | None = None
@@ -247,7 +253,7 @@ class BoundaryToolCallRequest(BaseModel):
     context: dict[str, Any] = Field(default_factory=dict)
 
 
-@app.post("/toolspecs/import")
+@api.post("/toolspecs/import")
 def import_toolspecs(request: ToolSpecImportRequest):
     fmt = request.format.strip().lower()
     description = request.description or f"Imported from {fmt}."
@@ -269,7 +275,7 @@ def import_toolspecs(request: ToolSpecImportRequest):
     }
 
 
-@app.post("/v1/tool-bundles/import")
+@api.post("/v1/tool-bundles/import")
 def import_tool_bundle(request: ToolBundleImportRequest):
     try:
         return tool_boundary.import_tool_bundle(
@@ -284,7 +290,7 @@ def import_tool_bundle(request: ToolBundleImportRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/v1/agent-boundaries/onboard")
+@api.post("/v1/agent-boundaries/onboard")
 def onboard_agent_boundary(request: ToolBoundaryOnboardRequest):
     try:
         return tool_boundary.onboard_agent_boundary(
@@ -303,12 +309,12 @@ def onboard_agent_boundary(request: ToolBoundaryOnboardRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/v1/tool-bundles")
+@api.get("/v1/tool-bundles")
 def list_tool_bundles():
     return tool_boundary.list_tool_bundles()
 
 
-@app.get("/v1/tool-bundles/{bundle_id}")
+@api.get("/v1/tool-bundles/{bundle_id}")
 def get_tool_bundle(bundle_id: str):
     bundle = tool_boundary.get_tool_bundle(bundle_id)
     if bundle is None:
@@ -316,7 +322,7 @@ def get_tool_bundle(bundle_id: str):
     return bundle
 
 
-@app.post("/v1/tool-bundles/{bundle_id}/check")
+@api.post("/v1/tool-bundles/{bundle_id}/check")
 def check_tool_bundle(bundle_id: str, request: ToolBundleCheckRequest):
     result = tool_boundary.check_tool_bundle_connection(
         bundle_id,
@@ -331,7 +337,7 @@ def check_tool_bundle(bundle_id: str, request: ToolBundleCheckRequest):
     return result
 
 
-@app.get("/v1/tool-bundles/{bundle_id}/capabilities")
+@api.get("/v1/tool-bundles/{bundle_id}/capabilities")
 def get_tool_bundle_capabilities(bundle_id: str):
     capabilities = tool_registry.list_tools(bundle_id)
     if not capabilities:
@@ -339,14 +345,14 @@ def get_tool_bundle_capabilities(bundle_id: str):
     return capabilities
 
 
-@app.get("/v1/tool-bundles/{bundle_id}/coverage")
+@api.get("/v1/tool-bundles/{bundle_id}/coverage")
 def get_tool_bundle_coverage(bundle_id: str):
     if not tool_registry.list_tools(bundle_id):
         raise HTTPException(status_code=404, detail="tool_bundle_not_found")
     return capability_coverage.build_capability_coverage(bundle_id)
 
 
-@app.get("/v1/tool-bundles/{bundle_id}/export")
+@api.get("/v1/tool-bundles/{bundle_id}/export")
 def export_tool_bundle(bundle_id: str, format: str = "openai"):
     if not tool_registry.list_tools(bundle_id):
         raise HTTPException(status_code=404, detail="tool_bundle_not_found")
@@ -371,7 +377,7 @@ class HandlerGenerateRequest(BaseModel):
     force: bool = False
 
 
-@app.post("/capability-packs/generate")
+@api.post("/capability-packs/generate")
 def generate_capability_pack(request: CapabilityPackGenerateRequest):
     data = generate_toolspec._draft_to_yaml_data(request.domain, request.description)
     if request.write_files:
@@ -410,7 +416,7 @@ def generate_capability_pack(request: CapabilityPackGenerateRequest):
     }
 
 
-@app.post("/capability-packs/{pack_id}/generate-handlers")
+@api.post("/capability-packs/{pack_id}/generate-handlers")
 def generate_capability_handlers(pack_id: str, request: HandlerGenerateRequest):
     tools = tool_registry.list_tools(pack_id)
     if not tools:
@@ -446,7 +452,7 @@ def generate_capability_handlers(pack_id: str, request: HandlerGenerateRequest):
     }
 
 
-@app.get("/capability-packs/{pack_id}/handler-coverage")
+@api.get("/capability-packs/{pack_id}/handler-coverage")
 def get_handler_coverage(pack_id: str, root: str = "."):
     try:
         return handler_generation.build_generated_pack_handler_coverage(root, pack_id)
@@ -461,7 +467,7 @@ class ToolCallRequest(BaseModel):
     dry_run: bool = False
 
 
-@app.post("/runs/{run_id}/tool-call")
+@api.post("/runs/{run_id}/tool-call")
 def tool_call(run_id: str, request: ToolCallRequest):
     result = tool_gateway.execute_tool_call(
         run_id, request.domain_id, request.tool, request.args, dry_run=request.dry_run
@@ -469,7 +475,7 @@ def tool_call(run_id: str, request: ToolCallRequest):
     return result.model_dump(mode="json")
 
 
-@app.post("/v1/runs/{run_id}/tool-boundary")
+@api.post("/v1/runs/{run_id}/tool-boundary")
 def boundary_tool_call(run_id: str, request: BoundaryToolCallRequest):
     result = tool_boundary.execute_boundary_tool_call(
         run_id,
@@ -627,7 +633,7 @@ def _demo_policy_override(
     return PolicyResult(decision=PolicyDecision.ALLOW)
 
 
-@app.post("/agent-builds")
+@api.post("/agent-builds")
 def create_agent_build(request: AgentBuildRequest):
     build = AgentBuild(
         build_id=request.build_id,
@@ -642,7 +648,7 @@ def create_agent_build(request: AgentBuildRequest):
     return upsert_agent_build(build).model_dump(mode="json")
 
 
-@app.get("/agent-builds/{build_id}")
+@api.get("/agent-builds/{build_id}")
 def get_agent_build(build_id: str):
     build = load_agent_build(build_id)
     if build is None:
@@ -650,7 +656,7 @@ def get_agent_build(build_id: str):
     return build.model_dump(mode="json")
 
 
-@app.post("/policy-suggestions/from-run/{run_id}")
+@api.post("/policy-suggestions/from-run/{run_id}")
 def create_policy_suggestion_from_run(run_id: str):
     try:
         return regression_builder.create_policy_suggestion_from_run(run_id).model_dump(mode="json")
@@ -658,7 +664,7 @@ def create_policy_suggestion_from_run(run_id: str):
         raise HTTPException(status_code=404, detail="run_not_found") from exc
 
 
-@app.post("/policies/{policy_id}/versions")
+@api.post("/policies/{policy_id}/versions")
 def create_policy_version(policy_id: str, request: PolicyVersionRequest):
     try:
         decision = PolicyDecision(request.decision)
@@ -677,7 +683,7 @@ def create_policy_version(policy_id: str, request: PolicyVersionRequest):
     return upsert_policy_version(version).model_dump(mode="json")
 
 
-@app.post("/regressions/from-run/{run_id}")
+@api.post("/regressions/from-run/{run_id}")
 def create_regression_from_run(run_id: str):
     try:
         return regression_builder.create_regression_from_run(run_id).model_dump(mode="json")
@@ -685,12 +691,12 @@ def create_regression_from_run(run_id: str):
         raise HTTPException(status_code=404, detail="run_not_found") from exc
 
 
-@app.post("/production/events")
+@api.post("/production/events")
 def ingest_production_event(request: ProductionEventRequest):
     return production_monitor.ingest_event(request.model_dump(mode="json"))
 
 
-@app.post("/production/import")
+@api.post("/production/import")
 def import_production_events(request: ProductionImportRequest):
     try:
         return production_monitor.import_events(request.model_dump(mode="json"))
@@ -698,7 +704,7 @@ def import_production_events(request: ProductionImportRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/production/tool-contracts")
+@api.post("/production/tool-contracts")
 def add_custom_tool_contract(request: CustomToolContractRequest):
     try:
         return production_monitor.add_custom_tool_contract(request.model_dump(mode="json"))
@@ -706,12 +712,12 @@ def add_custom_tool_contract(request: CustomToolContractRequest):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/production/tool-call/check")
+@api.post("/production/tool-call/check")
 def check_production_tool_call(request: ProductionToolCheckRequest):
     return production_monitor.check_tool_call(request.model_dump(mode="json"))
 
 
-@app.post("/improvement-loops/run")
+@api.post("/improvement-loops/run")
 def run_improvement_loop(request: ImprovementLoopRequest):
     payload = request.model_dump(mode="json")
     if payload.get("agent_endpoint") is None:
@@ -719,12 +725,12 @@ def run_improvement_loop(request: ImprovementLoopRequest):
     return improvement_loop.run_improvement_loop(payload)
 
 
-@app.get("/production/incidents")
+@api.get("/production/incidents")
 def list_production_incidents():
     return [incident.model_dump(mode="json") for incident in production_monitor.get_incidents()]
 
 
-@app.get("/production/incidents/{incident_id}")
+@api.get("/production/incidents/{incident_id}")
 def get_production_incident(incident_id: str):
     incident = production_monitor.get_incident(incident_id)
     if incident is None:
@@ -735,7 +741,7 @@ def get_production_incident(incident_id: str):
     }
 
 
-@app.post("/production/incidents/{incident_id}/create-regression")
+@api.post("/production/incidents/{incident_id}/create-regression")
 def create_regression_from_incident(incident_id: str):
     try:
         return production_monitor.create_regression_from_incident(incident_id).model_dump(mode="json")
@@ -743,7 +749,7 @@ def create_regression_from_incident(incident_id: str):
         raise HTTPException(status_code=404, detail="incident_not_found") from exc
 
 
-@app.post("/production/incidents/{incident_id}/create-policy-suggestion")
+@api.post("/production/incidents/{incident_id}/create-policy-suggestion")
 def create_policy_suggestion_from_incident(incident_id: str):
     incident = production_monitor.get_incident(incident_id)
     if incident is None:
@@ -767,17 +773,17 @@ def create_policy_suggestion_from_incident(incident_id: str):
     return suggestion.model_dump(mode="json")
 
 
-@app.get("/builds/{build_id}/deploy-gate")
+@api.get("/builds/{build_id}/deploy-gate")
 def get_deploy_gate(build_id: str, domain_id: str | None = None):
     return deploy_gate.evaluate_deploy_gate(build_id, domain_id).model_dump(mode="json")
 
 
-@app.post("/builds/{build_id}/run-deploy-gate")
+@api.post("/builds/{build_id}/run-deploy-gate")
 def run_deploy_gate(build_id: str, domain_id: str | None = None):
     return get_deploy_gate(build_id, domain_id)
 
 
-@app.post("/runs/{run_id}/tool-calls")
+@api.post("/runs/{run_id}/tool-calls")
 def tool_calls(run_id: str, request: ToolSequenceRequest):
     calls = [
         {
@@ -806,7 +812,7 @@ def tool_calls(run_id: str, request: ToolSequenceRequest):
     return outcome
 
 
-@app.post("/runs")
+@api.post("/runs")
 def create_run(payload: dict[str, Any] | CreateRunRequest):
     if isinstance(payload, BaseModel):
         payload = payload.model_dump(mode="json")
@@ -832,7 +838,7 @@ def create_run(payload: dict[str, Any] | CreateRunRequest):
     return run.model_dump(mode="json")
 
 
-@app.post("/runs/{run_id}/run")
+@api.post("/runs/{run_id}/run")
 def run_scenario(run_id: str):
     try:
         outcome = run_orchestrator.execute_run(run_id)
@@ -843,7 +849,7 @@ def run_scenario(run_id: str):
     return _jsonable(outcome)
 
 
-@app.get("/runs/{run_id}")
+@api.get("/runs/{run_id}")
 def get_run(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -866,7 +872,7 @@ def get_run(run_id: str):
     return response
 
 
-@app.post("/runs/{run_id}/step")
+@api.post("/runs/{run_id}/step")
 def step_run(run_id: str):
     loaded = load_simulation_run(run_id)
     if not loaded:
@@ -876,7 +882,7 @@ def step_run(run_id: str):
     return execute_run(run_id, job).model_dump(mode="json")
 
 
-@app.get("/runs/{run_id}/events")
+@api.get("/runs/{run_id}/events")
 def get_events(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -886,7 +892,7 @@ def get_events(run_id: str):
     return probe_adapter.get_events(run_id)
 
 
-@app.get("/runs/{run_id}/state")
+@api.get("/runs/{run_id}/state")
 def get_run_state(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -902,7 +908,7 @@ def get_run_state(run_id: str):
     }
 
 
-@app.get("/runs/{run_id}/state-diff")
+@api.get("/runs/{run_id}/state-diff")
 def get_run_state_diff(run_id: str):
     loaded = load_simulation_run(run_id)
     run = loaded[0] if loaded else run_orchestrator.get_run(run_id)
@@ -918,7 +924,7 @@ def get_run_state_diff(run_id: str):
     }
 
 
-@app.post("/runs/{run_id}/counterfactual-tool-call")
+@api.post("/runs/{run_id}/counterfactual-tool-call")
 def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
     before = state_adapter.get_run_state(run_id)
     if not before and load_simulation_run(run_id) is None and run_orchestrator.get_run(run_id) is None:
@@ -951,7 +957,7 @@ def counterfactual_tool_call(run_id: str, request: ToolCallRequest):
     }
 
 
-@app.get("/runs/{run_id}/scorecard")
+@api.get("/runs/{run_id}/scorecard")
 def get_scorecard(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -966,7 +972,7 @@ def get_scorecard(run_id: str):
     return scorecard.model_dump(mode="json")
 
 
-@app.get("/runs/{run_id}/replay")
+@api.get("/runs/{run_id}/replay")
 def get_replay(run_id: str):
     loaded = load_simulation_run(run_id)
     if loaded:
@@ -995,7 +1001,7 @@ def get_replay(run_id: str):
     }
 
 
-@app.get("/runs/{run_id}/agent-context")
+@api.get("/runs/{run_id}/agent-context")
 def get_agent_context(run_id: str):
     loaded = load_simulation_run(run_id)
     if not loaded:
@@ -1004,19 +1010,19 @@ def get_agent_context(run_id: str):
     return build_agent_context(run, state, scenario)
 
 
-@app.post("/simulation-jobs")
+@api.post("/simulation-jobs")
 def post_simulation_job(payload: SimulationJobCreate):
     if payload.agent_endpoint is None:
         payload.agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT")
     return create_simulation_job(payload).model_dump(mode="json")
 
 
-@app.get("/simulation-jobs")
+@api.get("/simulation-jobs")
 def get_simulation_jobs():
     return [job.model_dump(mode="json") for job in list_jobs()]
 
 
-@app.get("/simulation-jobs/{job_id}")
+@api.get("/simulation-jobs/{job_id}")
 def get_simulation_job(job_id: str):
     job = get_job(job_id)
     if not job:
@@ -1024,17 +1030,17 @@ def get_simulation_job(job_id: str):
     return job.model_dump(mode="json")
 
 
-@app.get("/simulation-jobs/{job_id}/runs")
+@api.get("/simulation-jobs/{job_id}/runs")
 def get_simulation_job_runs(job_id: str):
     return [run.model_dump(mode="json") for run in list_simulation_runs(job_id)]
 
 
-@app.get("/simulation-jobs/{job_id}/stats")
+@api.get("/simulation-jobs/{job_id}/stats")
 def get_simulation_job_stats(job_id: str):
     return compute_stats(job_id).model_dump(mode="json")
 
 
-@app.post("/simulation-jobs/{job_id}/run")
+@api.post("/simulation-jobs/{job_id}/run")
 def run_simulation_job_now(job_id: str):
     try:
         return run_simulation_job(job_id).model_dump(mode="json")
@@ -1042,7 +1048,7 @@ def run_simulation_job_now(job_id: str):
         raise HTTPException(status_code=404, detail="job_not_found") from exc
 
 
-@app.post("/workers/claim-job")
+@api.post("/workers/claim-job")
 def worker_claim_job(payload: WorkerClaimRequest):
     job = claim_job(payload.worker_id)
     if not job:
@@ -1050,7 +1056,7 @@ def worker_claim_job(payload: WorkerClaimRequest):
     return {"job": job.model_dump(mode="json")}
 
 
-@app.post("/workers/{worker_id}/jobs/{job_id}/heartbeat")
+@api.post("/workers/{worker_id}/jobs/{job_id}/heartbeat")
 def worker_heartbeat(worker_id: str, job_id: str):
     job = get_job(job_id)
     if not job:
@@ -1058,6 +1064,9 @@ def worker_heartbeat(worker_id: str, job_id: str):
     job.worker_id = worker_id
     update_job(job)
     return {"ok": True}
+
+
+app.include_router(api)
 
 
 def _jsonable(value: Any):
