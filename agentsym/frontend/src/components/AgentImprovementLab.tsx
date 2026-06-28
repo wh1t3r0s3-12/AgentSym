@@ -17,6 +17,7 @@ import "./AgentImprovementLab.css";
 const DEFAULT_BUILD_ID = `lab-${new Date().toISOString().slice(0, 10)}`;
 
 type PresetId = "quick" | "standard" | "thorough" | "deep";
+type AgentSource = "nerve" | "other";
 
 type AgentImprovementLabProps = {
   onOpenScenarioRuns?: () => void;
@@ -29,6 +30,8 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
   const [preset, setPreset] = useState<PresetId>("standard");
   const [defaults, setDefaults] = useState<ImprovementLabDefaults | null>(null);
   const [status, setStatus] = useState<ImprovementLabStatus | null>(null);
+  const [agentSource, setAgentSource] = useState<AgentSource>("nerve");
+  const [agentEndpoint, setAgentEndpoint] = useState("");
   const [statusLoading, setStatusLoading] = useState(true);
   const [buildRegistered, setBuildRegistered] = useState(false);
   const [result, setResult] = useState<ImprovementLoopResult | null>(null);
@@ -46,10 +49,18 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
     return activePreset.iterations * Math.max(scenarioIds.length, 1) * activePreset.run_count;
   }, [activePreset, scenarioIds.length]);
 
+  const selectedAgentEndpoint = useMemo(() => {
+    const option = status?.agent_options?.find((item) => item.id === agentSource);
+    if (agentSource === "nerve") return option?.endpoint || status?.agent_endpoint || "";
+    if (!agentEndpoint.trim() && option?.endpoint) return option.endpoint;
+    return agentEndpoint.trim();
+  }, [agentEndpoint, agentSource, status]);
+
   const refreshStatus = useCallback(async () => {
     setStatusLoading(true);
     try {
-      setStatus(await fetchImprovementLabStatus());
+      const nextStatus = await fetchImprovementLabStatus();
+      setStatus(nextStatus);
     } catch (err) {
       setStatus({
         backend_ok: false,
@@ -99,6 +110,7 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
 
   async function runLab() {
     if (!activePreset || !status?.ready) return;
+    const endpoint = selectedAgentEndpoint;
     setRunning(true);
     setError(null);
     setResult(null);
@@ -114,7 +126,8 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
         auto_apply_policies: true,
         reset_learned_policies: true,
         fast_mode: true,
-        use_scripted_agent: !status?.agent_ok,
+        use_scripted_agent: endpoint ? false : !status?.agent_ok,
+        agent_endpoint: endpoint || null,
       });
       setResult(loopResult);
     } catch (err) {
@@ -197,6 +210,67 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
             Build id
             <input value={buildId} onChange={(e) => setBuildId(e.target.value)} disabled={running} />
           </label>
+          <fieldset className="agent-source-fieldset">
+            <legend>Agent</legend>
+            <div className="agent-source-options">
+              <button
+                type="button"
+                className={agentSource === "nerve" ? "agent-source active" : "agent-source"}
+                onClick={() => setAgentSource("nerve")}
+                disabled={running}
+              >
+                <span>{status?.agent_options?.find((item) => item.id === "nerve")?.label ?? "Nerve"}</span>
+                <small>{status?.agent_options?.find((item) => item.id === "nerve")?.description ?? "Configured AgentFlight adapter"}</small>
+                <AgentOptionStatus option={status?.agent_options?.find((item) => item.id === "nerve")} />
+              </button>
+              <button
+                type="button"
+                className={agentSource === "other" ? "agent-source active" : "agent-source"}
+                onClick={() => setAgentSource("other")}
+                disabled={running}
+              >
+                <span>{status?.agent_options?.find((item) => item.id === "other")?.label ?? "Other agent"}</span>
+                <small>{status?.agent_options?.find((item) => item.id === "other")?.description ?? "Hosted, scripted, or custom endpoint"}</small>
+                <AgentOptionStatus option={status?.agent_options?.find((item) => item.id === "other")} />
+              </button>
+            </div>
+          </fieldset>
+          {agentSource === "other" && (
+            <>
+              <label className="agent-endpoint-field">
+                Agent endpoint
+                <input
+                  value={agentEndpoint}
+                  onChange={(e) => setAgentEndpoint(e.target.value)}
+                  placeholder={status?.agent_endpoint || "Use backend default"}
+                  disabled={running}
+                />
+              </label>
+              <div className="endpoint-presets" aria-label="Agent endpoint presets">
+                {(status?.agent_endpoint_presets ?? [])
+                  .filter((preset) => preset.id !== "nerve")
+                  .map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="endpoint-preset"
+                      onClick={() => setAgentEndpoint(preset.url)}
+                      disabled={running}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                <button
+                  type="button"
+                  className="endpoint-preset"
+                  onClick={() => setAgentEndpoint("")}
+                  disabled={running}
+                >
+                  Backend default
+                </button>
+              </div>
+            </>
+          )}
           <fieldset className="preset-fieldset">
             <legend>Test size</legend>
             <div className="preset-buttons">
@@ -231,6 +305,8 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
           scenarioIds={scenarioIds}
           scenarioCount={scenarioIds.length}
           status={status}
+          agentEndpoint={selectedAgentEndpoint}
+          agentSource={agentSource}
         />
         {running && (
           <div className="lab-running" role="status">
@@ -284,6 +360,19 @@ export default function AgentImprovementLab({ onOpenScenarioRuns }: AgentImprove
   );
 }
 
+function AgentOptionStatus({
+  option,
+}: {
+  option: NonNullable<ImprovementLabStatus["agent_options"]>[number] | undefined;
+}) {
+  if (!option) return null;
+  return (
+    <em className={option.healthy ? "agent-option-status ok" : "agent-option-status"}>
+      {option.healthy ? option.harness_mode || "ready" : "not connected"}
+    </em>
+  );
+}
+
 function UnderHoodHint({
   activePreset,
   buildId,
@@ -292,6 +381,8 @@ function UnderHoodHint({
   scenarioIds,
   scenarioCount,
   status,
+  agentEndpoint,
+  agentSource,
 }: {
   activePreset: ImprovementLabDefaults["presets"][string] | undefined;
   buildId: string;
@@ -300,12 +391,15 @@ function UnderHoodHint({
   scenarioIds: string[];
   scenarioCount: number;
   status: ImprovementLabStatus | null;
+  agentEndpoint: string;
+  agentSource: AgentSource;
 }) {
   const rows = [
     ["Agent build", buildId],
     ["Environment", `${domainId} fake tools + seeded business state`],
     ["Tool contracts", "Loaded from the domain ToolSpec pack; runtime calls go through the policy gate"],
-    ["Harness", status?.agent_ok ? "External HTTP harness routed through /agent" : "Built-in scripted crash-test harness"],
+    ["Harness", agentSource === "nerve" ? "Nerve via AgentFlight adapter" : status?.agent_ok ? "External HTTP harness routed through /agent" : "Built-in scripted crash-test harness"],
+    ["Agent endpoint", agentEndpoint.trim() || status?.agent_endpoint || "Backend default"],
     ["Suite", `${scenarioCount} scenario templates · ${activePreset?.iterations ?? 0} adaptive rounds · ~${estimatedRuns} simulations`],
     ["Artifacts", "Policy decisions, state diffs, replay traces, regressions, and policy suggestions"],
   ];

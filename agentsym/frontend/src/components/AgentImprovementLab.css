@@ -279,6 +279,100 @@ button.ghost {
   color: var(--text-h);
 }
 
+.agent-endpoint-field {
+  grid-column: 1 / -1;
+}
+
+.agent-source-fieldset {
+  grid-column: 1 / -1;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.agent-source-fieldset legend {
+  font-size: 0.78rem;
+  margin-bottom: 0.5rem;
+}
+
+.agent-source-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.agent-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  min-height: 4rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  cursor: pointer;
+  text-align: left;
+}
+
+.agent-option-status {
+  margin-top: auto;
+  color: #b45309;
+  font-size: 0.7rem;
+  font-style: normal;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.agent-option-status.ok {
+  color: #15803d;
+}
+
+.agent-source.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.agent-source span {
+  font-weight: 800;
+}
+
+.agent-source small {
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.agent-source:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.endpoint-presets {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: -0.35rem;
+}
+
+.endpoint-preset {
+  min-height: 1.85rem;
+  padding: 0.25rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.endpoint-preset:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .preset-fieldset {
   grid-column: 1 / -1;
   border: 0;
@@ -653,6 +747,7 @@ button.secondary {
 
   .readiness-grid,
   .lab-config-grid,
+  .agent-source-options,
   .preset-buttons,
   .result-snapshot,
   .artifact-grid,

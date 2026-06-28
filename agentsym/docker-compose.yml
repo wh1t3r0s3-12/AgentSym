@@ -19,7 +19,45 @@ services:
       - path: .env
         required: false
     ports:
+      - "9001:9000"
+
+  nerve:
+    profiles: ["nerve"]
+    build:
+      context: ./nerve_demo
+      dockerfile: Dockerfile
+      args:
+        NERVE_REPO: ${NERVE_REPO:-https://github.com/ClickHouse/nerve.git}
+        NERVE_REF: ${NERVE_REF:-main}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NERVE_DOCKER: "1"
+      NERVE_MODE: worker
+      NERVE_WORKSPACE: /root/nerve-workspace
+      NERVE_PASSWORD: ${NERVE_PASSWORD:-demo}
+    volumes:
+      - nerve-data:/root/.nerve
+      - nerve-workspace:/root/nerve-workspace
+    ports:
+      - "8900:8900"
+
+  nerve-agentflight-adapter:
+    profiles: ["nerve"]
+    build:
+      context: ./nerve_agent_adapter
+      dockerfile: Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NERVE_BASE_URL: http://nerve:8900
+      NERVE_PASSWORD: ${NERVE_PASSWORD:-demo}
+    ports:
       - "9000:9000"
+    depends_on:
+      - nerve
 
   simulation-worker:
     build:
@@ -34,7 +72,6 @@ services:
       - ./backend:/app
     depends_on:
       - backend
-      - agent-provider-demo
 
   # Optional Postgres for the production / multi-tenant path. Not started by the
   # default SQLite demo; enable with `docker compose --profile postgres up`, then
@@ -53,3 +90,5 @@ services:
 
 volumes:
   agentsym_pgdata:
+  nerve-data:
+  nerve-workspace:

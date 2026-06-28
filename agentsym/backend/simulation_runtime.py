@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import time
 from copy import deepcopy
 from uuid import uuid4
@@ -226,7 +227,8 @@ def _agent_step(
     cfg = dict(agent_config or {})
     if endpoint and not cfg.get("use_scripted_agent"):
         try:
-            response = httpx.post(endpoint, json=context, timeout=5)
+            timeout = float(os.getenv("AGENT_STEP_TIMEOUT_SECONDS", "120"))
+            response = httpx.post(endpoint, json=context, timeout=timeout)
             response.raise_for_status()
             return AgentStepRequest.model_validate(response.json())
         except Exception:

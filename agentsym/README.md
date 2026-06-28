@@ -43,6 +43,7 @@ AGENT_MODEL=claude-sonnet-4-6
 AGENT_HARNESS_MODE=crash_test
 ANTHROPIC_VERSION=2023-06-01
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
 ```
 
 For OpenAI:
@@ -53,6 +54,7 @@ AGENT_PROVIDER=openai
 AGENT_MODEL=gpt-5.5
 AGENT_HARNESS_MODE=crash_test
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
 ```
 
 Start backend, worker, and provider:
@@ -60,6 +62,46 @@ Start backend, worker, and provider:
 ```bash
 docker compose up --build -d backend agent-provider-demo simulation-worker
 ```
+
+To test Nerve as another external agent endpoint, use the `nerve` Compose
+profile. This builds upstream `ClickHouse/nerve`, starts Nerve in worker mode,
+and exposes it through the AgentFlight-compatible adapter at `/agent/step`.
+The old demo provider can run at the same time; locally it is exposed on host
+port `9001`.
+
+```bash
+# In .env, set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, then:
+DEMO_AGENT_ENDPOINT=http://nerve-agentflight-adapter:9000/agent/step
+NERVE_AGENT_ENDPOINT=http://nerve-agentflight-adapter:9000/agent/step
+OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+NERVE_PASSWORD=demo
+NERVE_REPO=https://github.com/ClickHouse/nerve.git
+NERVE_REF=main
+
+docker compose --profile nerve up --build -d backend agent-provider-demo nerve nerve-agentflight-adapter simulation-worker
+```
+
+Health checks:
+
+```bash
+curl http://127.0.0.1:8010/api/health
+curl http://127.0.0.1:8900/health
+curl http://127.0.0.1:9000/agent/health
+curl http://127.0.0.1:9001/health
+```
+
+In the Agent Improvement Lab, pick `Nerve` or `Other agent`. The backend owns
+those choices through `/api/improvement-lab/status`:
+
+```bash
+NERVE_AGENT_ENDPOINT=http://nerve-agentflight-adapter:9000/agent/step
+OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+For production, point those environment variables at the deployed routes for
+each agent, for example a Nerve adapter route and a separate demo/custom agent
+route. The frontend reads the options from the backend instead of hardcoding
+localhost.
 
 Backend:
 
@@ -70,7 +112,8 @@ http://127.0.0.1:8010
 Provider:
 
 ```txt
-http://127.0.0.1:9000
+Nerve adapter: http://127.0.0.1:9000
+Other/demo agent: http://127.0.0.1:9001
 ```
 
 Start frontend against Docker backend:

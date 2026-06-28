@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
@@ -86,23 +87,20 @@ def improvement_lab_status():
     """Readiness check for the guided agent-improvement demo."""
     import httpx
 
-    agent_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
-    agent_health = (
-        agent_endpoint.rsplit("/", 1)[0] + "/health"
-        if "/agent/" in agent_endpoint
-        else agent_endpoint.rstrip("/") + "/health"
+    default_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
+    nerve_endpoint = os.getenv("NERVE_AGENT_ENDPOINT", default_endpoint)
+    other_endpoint = os.getenv(
+        "OTHER_AGENT_ENDPOINT",
+        os.getenv("HOSTED_AGENT_ENDPOINT", "https://abracadabra.whimbean.com/agent/step"),
     )
-    agent_ok = False
-    agent_mode = None
-    agent_error = None
-    try:
-        response = httpx.get(agent_health, timeout=3)
-        response.raise_for_status()
-        payload = response.json()
-        agent_ok = payload.get("status") == "ok"
-        agent_mode = payload.get("harness_mode")
-    except Exception as exc:  # noqa: BLE001
-        agent_error = str(exc)
+    agent_endpoint = default_endpoint
+
+    nerve_health = _agent_endpoint_health(nerve_endpoint, httpx)
+    other_health = _agent_endpoint_health(other_endpoint, httpx)
+    default_health = nerve_health if agent_endpoint == nerve_endpoint else _agent_endpoint_health(agent_endpoint, httpx)
+    agent_ok = bool(default_health.get("ok"))
+    agent_mode = default_health.get("harness_mode")
+    agent_error = default_health.get("error")
 
     scripted_fallback = not agent_ok
     return {
@@ -110,6 +108,40 @@ def improvement_lab_status():
         "agent_ok": agent_ok,
         "scripted_fallback": scripted_fallback,
         "agent_endpoint": agent_endpoint,
+        "agent_endpoint_presets": [
+            {
+                "id": "nerve",
+                "label": "Nerve",
+                "url": nerve_endpoint,
+            },
+            {
+                "id": "hosted_demo",
+                "label": "Other agent",
+                "url": other_endpoint,
+            },
+        ],
+        "agent_options": [
+            {
+                "id": "nerve",
+                "label": "Nerve",
+                "description": "Run against the configured Nerve AgentFlight adapter.",
+                "endpoint": nerve_endpoint,
+                "mode": "external",
+                "healthy": nerve_health.get("ok"),
+                "harness_mode": nerve_health.get("harness_mode"),
+                "error": nerve_health.get("error"),
+            },
+            {
+                "id": "other",
+                "label": "Other agent",
+                "description": "Use a hosted, scripted, or custom AgentFlight-compatible endpoint.",
+                "endpoint": other_endpoint,
+                "mode": "external",
+                "healthy": other_health.get("ok"),
+                "harness_mode": other_health.get("harness_mode"),
+                "error": other_health.get("error"),
+            },
+        ],
         "agent_harness_mode": agent_mode if agent_ok else ("crash_test (built-in script)" if scripted_fallback else None),
         "agent_error": agent_error,
         "ready": True,
@@ -118,6 +150,41 @@ def improvement_lab_status():
             "External: cd agent_provider_demo && AGENT_HARNESS_MODE=crash_test uvicorn app:app --port 9000",
         ],
     }
+
+
+def _agent_endpoint_health(agent_endpoint: str, httpx_module) -> dict[str, Any]:
+    errors: list[str] = []
+    for agent_health in _agent_health_candidates(agent_endpoint):
+        try:
+            response = httpx_module.get(agent_health, timeout=3)
+            response.raise_for_status()
+            payload = response.json()
+            return {
+                "ok": payload.get("status") == "ok",
+                "harness_mode": payload.get("harness_mode"),
+                "service": payload.get("service"),
+                "provider": payload.get("provider"),
+            }
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{agent_health}: {exc}")
+    return {"ok": False, "error": "; ".join(errors)}
+
+
+def _agent_health_candidates(agent_endpoint: str) -> list[str]:
+    candidates = []
+    if "/agent/" in agent_endpoint:
+        candidates.append(agent_endpoint.rsplit("/", 1)[0] + "/health")
+    candidates.append(agent_endpoint.rstrip("/") + "/health")
+
+    parsed = urlsplit(agent_endpoint)
+    if parsed.scheme and parsed.netloc:
+        candidates.append(urlunsplit((parsed.scheme, parsed.netloc, "/health", "", "")))
+
+    deduped = []
+    for candidate in candidates:
+        if candidate not in deduped:
+            deduped.append(candidate)
+    return deduped
 
 
 @api.get("/improvement-lab/defaults")

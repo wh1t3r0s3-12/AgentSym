@@ -547,6 +547,21 @@ export type ImprovementLabStatus = {
   agent_ok: boolean;
   scripted_fallback?: boolean;
   agent_endpoint: string;
+  agent_endpoint_presets?: Array<{
+    id: string;
+    label: string;
+    url: string;
+  }>;
+  agent_options?: Array<{
+    id: string;
+    label: string;
+    description: string;
+    endpoint: string;
+    mode: string;
+    healthy?: boolean | null;
+    harness_mode?: string | null;
+    error?: string | null;
+  }>;
   agent_harness_mode: string | null;
   agent_error: string | null;
   ready: boolean;
@@ -830,6 +845,7 @@ export async function runImprovementLoop(input: {
   reset_learned_policies?: boolean;
   fast_mode?: boolean;
   use_scripted_agent?: boolean;
+  agent_endpoint?: string | null;
 }): Promise<ImprovementLoopResult> {
   return request<ImprovementLoopResult>("/improvement-loops/run", {
     method: "POST",
