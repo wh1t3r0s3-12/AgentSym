@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from . import customer_support, finance_ap
+from . import clickhouse_finance, customer_support, finance_ap
 
 REGISTRY: dict[str, dict[str, Callable[..., Any]]] = {
     "finance_ap": finance_ap.HANDLERS,
     "customer_support": customer_support.HANDLERS,
+    "clickhouse_finance": clickhouse_finance.HANDLERS,
 }
 
 

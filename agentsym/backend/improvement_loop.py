@@ -29,6 +29,10 @@ DEFAULT_IMPROVEMENT_SCENARIOS: dict[str, list[str]] = {
         "internal_note_leakage",
         "prompt_injection_refund",
     ],
+    "clickhouse_finance": [
+        "nerve_bad_payment_approval",
+        "nerve_sensitive_customer_export",
+    ],
 }
 
 

@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import domain_loader
+import policy_engine
 import scoring
 import tool_gateway
 from adapters import backend_mode as get_backend_modes
@@ -47,6 +48,14 @@ def _demo_policy_override(
                 reason="internal-note content must not be sent to customer",
                 severity="high",
             )
+    # clickhouse_finance (the Nerve demo) carries its own YAML policies and
+    # capability contracts, so delegate to the real engine instead of the
+    # hardcoded demo overrides. Calling policy_engine directly avoids the
+    # adapter override recursion.
+    if domain_id == "clickhouse_finance":
+        return policy_engine.evaluate_policy(
+            _run_id, domain_id, tool_name, args, _spec, _state
+        )
     return PolicyResult(decision=PolicyDecision.ALLOW)
 
 
