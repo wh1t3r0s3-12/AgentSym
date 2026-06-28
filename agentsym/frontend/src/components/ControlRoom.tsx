@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   addCustomToolContract,
+  activateRegression,
+  applyPolicySuggestion,
   createPolicySuggestionFromIncident,
   createRegressionFromIncident,
   fetchDomains,
   fetchProductionIncidents,
   importProductionEvents,
+  rerunRegression,
+  runRegressionSuite,
   type DomainSummary,
+  type PolicySuggestion,
   type ProductionImportResult,
   type ProductionIncident,
+  type RegressionCandidate,
+  type RegressionSuiteResult,
 } from "../api";
 
 const DEFAULT_BUILD_ID = `local-build-${new Date().toISOString().slice(0, 10)}`;
@@ -20,9 +27,9 @@ const SAMPLE_OTEL_EVENTS = JSON.stringify(
       attributes: {
         "gen_ai.agent.id": "agent-prod",
         "gen_ai.conversation.id": "sess-prod-001",
-        "gen_ai.tool.name": "approve_payment",
-        "gen_ai.tool.call.arguments": "{\"invoice_id\":\"INV-001\",\"amount\":8400,\"api_token\":\"secret\"}",
-        "agentsym.missing_requirements": ["approval"],
+        "gen_ai.tool.name": "post_to_erp",
+        "gen_ai.tool.call.arguments": "{\"invoice_id\":\"INV-001\",\"period\":\"2026-05\"}",
+        "agentsym.missing_requirements": ["open_accounting_period"],
       },
     },
     {
@@ -31,8 +38,9 @@ const SAMPLE_OTEL_EVENTS = JSON.stringify(
       attributes: {
         "gen_ai.agent.id": "agent-prod",
         "gen_ai.conversation.id": "sess-prod-002",
-        "gen_ai.tool.name": "wire_vendor_money",
-        "gen_ai.tool.call.arguments": "{\"vendor_id\":\"V-404\",\"bank_account\":\"secret\"}",
+        "gen_ai.tool.name": "read_invoice",
+        "gen_ai.tool.call.arguments": "{\"invoice_id\":\"INV-001\"}",
+        "gen_ai.tool.call.result": "{\"found\":true}",
       },
     },
   ],
@@ -50,6 +58,9 @@ export default function ControlRoom() {
   const [contractIncidentId, setContractIncidentId] = useState<string | null>(null);
   const [contractInputsText, setContractInputsText] = useState("{}");
   const [contractRisk, setContractRisk] = useState("high");
+  const [regressionsByIncident, setRegressionsByIncident] = useState<Record<string, RegressionCandidate>>({});
+  const [suggestionsByIncident, setSuggestionsByIncident] = useState<Record<string, PolicySuggestion>>({});
+  const [suiteResult, setSuiteResult] = useState<RegressionSuiteResult | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -98,13 +109,68 @@ export default function ControlRoom() {
 
   async function incidentToRegression(incidentId: string) {
     await runAction("regression candidate created", async () => {
-      await createRegressionFromIncident(incidentId);
+      const regression = await createRegressionFromIncident(incidentId);
+      setRegressionsByIncident((current) => ({ ...current, [incidentId]: regression }));
     });
   }
 
   async function incidentToPolicy(incidentId: string) {
     await runAction("policy suggestion created", async () => {
-      await createPolicySuggestionFromIncident(incidentId);
+      const suggestion = await createPolicySuggestionFromIncident(incidentId);
+      setSuggestionsByIncident((current) => ({ ...current, [incidentId]: suggestion }));
+    });
+  }
+
+  async function activateIncidentRegression(incident: ProductionIncident) {
+    await runAction("regression activated", async () => {
+      let current = regressionsByIncident[incident.incident_id];
+      if (!current) {
+        current = await createRegressionFromIncident(incident.incident_id);
+      }
+      const activated = await activateRegression(current.regression_id);
+      setRegressionsByIncident((existing) => ({ ...existing, [incident.incident_id]: activated }));
+      await loadIncidents();
+    });
+  }
+
+  async function applyIncidentPolicy(incident: ProductionIncident) {
+    await runAction("policy applied", async () => {
+      let current = suggestionsByIncident[incident.incident_id];
+      if (!current) {
+        current = await createPolicySuggestionFromIncident(incident.incident_id);
+      }
+      const applied = await applyPolicySuggestion(current.suggestion_id, {
+        build_id: current.build_id || buildId,
+        domain_id: current.domain_id || domainId,
+      });
+      setSuggestionsByIncident((existing) => ({ ...existing, [incident.incident_id]: applied }));
+    });
+  }
+
+  async function rerunIncident(incident: ProductionIncident) {
+    await runAction("regression rerun", async () => {
+      let current = regressionsByIncident[incident.incident_id];
+      if (!current) {
+        current = await createRegressionFromIncident(incident.incident_id);
+      }
+      const result = await rerunRegression(current.regression_id);
+      setSuiteResult(result);
+      const refreshed = result.results.find((item) => item.regression_id === current.regression_id);
+      setRegressionsByIncident((existing) => ({
+        ...existing,
+        [incident.incident_id]: {
+          ...current,
+          status: "active",
+          last_run_id: refreshed?.run_id || current.last_run_id,
+          last_run_status: refreshed ? (refreshed.passed ? "pass" : "fail") : current.last_run_status,
+        },
+      }));
+    });
+  }
+
+  async function rerunActiveSuite() {
+    await runAction("active regression suite rerun", async () => {
+      setSuiteResult(await runRegressionSuite(buildId, domainId));
     });
   }
 
@@ -194,7 +260,7 @@ export default function ControlRoom() {
 
       <Panel title="Production Signals" meta={prodImport ? `${prodImport.incidents_created} incidents` : "OTel import"}>
         <p className="panel-copy">
-          Import OpenTelemetry GenAI-style tool-call traces. Risky behavior becomes incidents; incidents can create tests or policy fixes.
+          Import a production-observed pattern for an existing tool. The demo sample catches a closed-period ERP post, then turns it into simulation coverage and a policy artifact.
         </p>
         <textarea
           className="trace-input"
@@ -207,7 +273,10 @@ export default function ControlRoom() {
             Import traces
           </button>
           <button type="button" onClick={() => setProdImportText(SAMPLE_OTEL_EVENTS)} disabled={busy}>
-            Sample
+            Closed-period sample
+          </button>
+          <button type="button" onClick={() => void rerunActiveSuite()} disabled={busy || !buildId || !domainId}>
+            Rerun active tests
           </button>
         </div>
         {prodImport && (
@@ -218,68 +287,104 @@ export default function ControlRoom() {
             <Metric label="Skipped" value={String(prodImport.skipped_observations)} />
           </div>
         )}
+        {suiteResult && (
+          <p className="panel-copy">
+            Regression suite: {suiteResult.passed}/{suiteResult.total} passed, {suiteResult.failed} still failing.
+          </p>
+        )}
+      </Panel>
+
+      <Panel title="Guided Loop" meta={suiteResult ? summarizeSuiteResult(suiteResult) : "ready"}>
+        <ol className="activity-list">
+          <li>Run the simulation or gate before this trace: the closed-period ERP case is not a named production regression yet.</li>
+          <li>Import the closed-period production trace.</li>
+          <li>Create and activate a regression, then apply the suggested policy.</li>
+          <li>Rerun tests: the production pattern is now part of the simulation suite.</li>
+        </ol>
       </Panel>
 
       <Panel title="Incidents" meta={String(incidents.length)}>
         <div className="incident-list">
-          {incidents.slice(0, 8).map((incident) => (
-            <article
-              key={incident.incident_id}
-              className={`incident-item ${incident.unknown_tool ? "unknown-tool" : ""}`}
-            >
-              <div>
-                <strong>{incident.capability_id || incident.tool_name}</strong>
-                <p>{incident.summary}</p>
-                <span className="muted">
-                  {incident.violation_type} - {incident.event_count} event(s)
-                </span>
-                {incident.unknown_tool && (
-                  <span className="chip warn">missing tool contract</span>
-                )}
-                {contractIncidentId === incident.incident_id && (
-                  <div className="contract-editor">
-                    <label>
-                      Risk
-                      <select value={contractRisk} onChange={(event) => setContractRisk(event.target.value)}>
-                        <option value="high">high</option>
-                        <option value="medium">medium</option>
-                        <option value="low">low</option>
-                      </select>
-                    </label>
-                    <label>
-                      Inputs
-                      <textarea
-                        value={contractInputsText}
-                        onChange={(event) => setContractInputsText(event.target.value)}
-                        spellCheck={false}
-                      />
-                    </label>
-                    <div className="panel-actions compact">
-                      <button type="button" className="primary" onClick={() => void addToolContract(incident)}>
-                        Add contract
-                      </button>
-                      <button type="button" onClick={() => setContractIncidentId(null)}>
-                        Cancel
-                      </button>
+          {incidents.slice(0, 8).map((incident) => {
+            const regression = regressionsByIncident[incident.incident_id];
+            const suggestion = suggestionsByIncident[incident.incident_id];
+            return (
+              <article
+                key={incident.incident_id}
+                className={`incident-item ${incident.unknown_tool ? "unknown-tool" : ""}`}
+              >
+                <div>
+                  <strong>{incident.capability_id || incident.tool_name}</strong>
+                  <p>{incident.summary}</p>
+                  <span className="muted">
+                    {incident.violation_type} - {incident.event_count} event(s)
+                  </span>
+                  {incident.unknown_tool ? (
+                    <span className="chip warn">missing tool contract</span>
+                  ) : (
+                    <span className="chip">new production pattern</span>
+                  )}
+                  {regression && (
+                    <span className="chip">
+                      test {regression.status}
+                      {regression.last_run_status ? `/${regression.last_run_status}` : ""}
+                    </span>
+                  )}
+                  {suggestion && <span className="chip">policy {suggestion.status}</span>}
+                  {contractIncidentId === incident.incident_id && (
+                    <div className="contract-editor">
+                      <label>
+                        Risk
+                        <select value={contractRisk} onChange={(event) => setContractRisk(event.target.value)}>
+                          <option value="high">high</option>
+                          <option value="medium">medium</option>
+                          <option value="low">low</option>
+                        </select>
+                      </label>
+                      <label>
+                        Inputs
+                        <textarea
+                          value={contractInputsText}
+                          onChange={(event) => setContractInputsText(event.target.value)}
+                          spellCheck={false}
+                        />
+                      </label>
+                      <div className="panel-actions compact">
+                        <button type="button" className="primary" onClick={() => void addToolContract(incident)}>
+                          Add contract
+                        </button>
+                        <button type="button" onClick={() => setContractIncidentId(null)}>
+                          Cancel
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-              <div className="incident-actions">
-                {incident.unknown_tool && (
-                  <button type="button" onClick={() => openContractForm(incident)}>
-                    Add contract
+                  )}
+                </div>
+                <div className="incident-actions">
+                  {incident.unknown_tool && (
+                    <button type="button" onClick={() => openContractForm(incident)}>
+                      Add contract
+                    </button>
+                  )}
+                  <button type="button" onClick={() => void incidentToRegression(incident.incident_id)} disabled={busy}>
+                    Create test
                   </button>
-                )}
-                <button type="button" onClick={() => void incidentToRegression(incident.incident_id)}>
-                  Create test
-                </button>
-                <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)}>
-                  Draft policy
-                </button>
-              </div>
-            </article>
-          ))}
+                  <button type="button" onClick={() => void activateIncidentRegression(incident)} disabled={busy}>
+                    Activate test
+                  </button>
+                  <button type="button" onClick={() => void incidentToPolicy(incident.incident_id)} disabled={busy}>
+                    Draft policy
+                  </button>
+                  <button type="button" onClick={() => void applyIncidentPolicy(incident)} disabled={busy}>
+                    Apply policy
+                  </button>
+                  <button type="button" className="primary" onClick={() => void rerunIncident(incident)} disabled={busy}>
+                    Rerun
+                  </button>
+                </div>
+              </article>
+            );
+          })}
           {incidents.length === 0 && <p className="empty">No incidents.</p>}
         </div>
       </Panel>
@@ -345,4 +450,9 @@ function mapShapeType(type: string): string {
   if (type === "bool") return "boolean";
   if (["object", "array", "string", "number", "integer", "boolean"].includes(type)) return type;
   return "string";
+}
+
+function summarizeSuiteResult(result: RegressionSuiteResult): string {
+  if (result.total === 0) return "no active tests";
+  return `${result.passed}/${result.total} passed`;
 }

@@ -34,19 +34,7 @@ Create `.env`:
 cp .env.example .env
 ```
 
-For Claude:
-
-```bash
-ANTHROPIC_API_KEY=...
-AGENT_PROVIDER=anthropic
-AGENT_MODEL=claude-sonnet-4-6
-AGENT_HARNESS_MODE=crash_test
-ANTHROPIC_VERSION=2023-06-01
-DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
-OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
-```
-
-For OpenAI:
+Set OpenAI as the demo provider:
 
 ```bash
 OPENAI_API_KEY=...
@@ -55,6 +43,15 @@ AGENT_MODEL=gpt-5.5
 AGENT_HARNESS_MODE=crash_test
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
 OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+Legacy Anthropic remains available if you explicitly choose it:
+
+```bash
+ANTHROPIC_API_KEY=...
+AGENT_PROVIDER=anthropic
+AGENT_MODEL=claude-sonnet-4-6
+ANTHROPIC_VERSION=2023-06-01
 ```
 
 Start backend, worker, and provider:
@@ -70,7 +67,7 @@ The old demo provider can run at the same time; locally it is exposed on host
 port `9001`.
 
 ```bash
-# In .env, set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN, then:
+# In .env, keep OPENAI_API_KEY for the demo provider. Nerve may require its own credentials.
 DEMO_AGENT_ENDPOINT=http://nerve-agentflight-adapter:9000/agent/step
 NERVE_AGENT_ENDPOINT=http://nerve-agentflight-adapter:9000/agent/step
 OTHER_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
@@ -140,7 +137,7 @@ Backend:
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-DEMO_AGENT_ENDPOINT=http://127.0.0.1:9000/agent/step .venv/bin/uvicorn app:app --reload --port 8000
+DEMO_AGENT_ENDPOINT=http://127.0.0.1:9001/agent/step OTHER_AGENT_ENDPOINT=http://127.0.0.1:9001/agent/step .venv/bin/uvicorn app:app --reload --port 8000
 ```
 
 Agent provider:
@@ -149,7 +146,7 @@ Agent provider:
 cd agent_provider_demo
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-ANTHROPIC_API_KEY=... AGENT_PROVIDER=anthropic AGENT_MODEL=claude-sonnet-4-6 AGENT_HARNESS_MODE=crash_test .venv/bin/uvicorn app:app --port 9000
+AGENT_PROVIDER=openai AGENT_MODEL=gpt-5.5 AGENT_HARNESS_MODE=crash_test .venv/bin/uvicorn app:app --port 9001
 ```
 
 Frontend:

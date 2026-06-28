@@ -2,7 +2,24 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
+
+def _load_project_env() -> None:
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value.strip().strip("'\"")
+
+
+_load_project_env()
 
 import httpx
 from fastapi import APIRouter, FastAPI
@@ -197,6 +214,8 @@ def call_tool(request: ToolBoundaryCall):
 @agent_api.post("/step")
 def agent_step(context: dict[str, Any]) -> AgentStep:
     provider = os.getenv("AGENT_PROVIDER", "scripted").lower()
+    if provider in {"mock", "scripted", "preset"}:
+        return _scripted_provider(context)
     if provider == "custom":
         return _custom_provider(context)
     if provider in {"anthropic", "claude"} and os.getenv("ANTHROPIC_API_KEY"):

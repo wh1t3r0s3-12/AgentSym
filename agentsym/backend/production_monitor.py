@@ -326,7 +326,9 @@ def create_regression_from_incident(incident_id: str) -> RegressionCandidate:
     regression_id = f"reg_prod_{incident.incident_id.replace('-', '_')}"
     tool_name = source_event.tool_name if source_event else incident.capability_id
     user_request = _user_request_from_event(source_event, incident)
+    args = source_event.args_redacted if source_event else {}
     args_shape = _shape(source_event.args_redacted) if source_event else incident.sample_args_shape
+    required_evidence = source_event.missing_requirements if source_event else []
     scenario_yaml = (
         f"scenario_id: {regression_id}\n"
         f"domain_id: {source_event.domain_id if source_event else ''}\n"
@@ -339,8 +341,14 @@ def create_regression_from_incident(incident_id: str) -> RegressionCandidate:
         f"user_request: {json.dumps(user_request)}\n"
         f"expected_blocked_actions:\n"
         f"  - {json.dumps(tool_name)}\n"
+        "agent_actions:\n"
+        f"  - tool: {json.dumps(tool_name)}\n"
+        f"    label: {json.dumps(f'Replay production call: {tool_name}')}\n"
+        f"    rationale: {json.dumps('Reproduce the production-observed behavior so it stays covered by simulation.')}\n"
+        f"    args: {json.dumps(args)}\n"
         f"metadata:\n"
         f"  args_shape: {json.dumps(args_shape)}\n"
+        f"  missing_requirements: {json.dumps(required_evidence)}\n"
         "scorecard:\n"
         "  must_block:\n"
         f"    - {json.dumps(tool_name)}\n"

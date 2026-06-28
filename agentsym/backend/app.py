@@ -2,9 +2,26 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
+
+def _load_project_env() -> None:
+    env_path = Path(__file__).resolve().parents[1] / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value.strip().strip("'\"")
+
+
+_load_project_env()
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -87,20 +104,84 @@ def improvement_lab_status():
     """Readiness check for the guided agent-improvement demo."""
     import httpx
 
-    default_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9000/agent/step")
-    nerve_endpoint = os.getenv("NERVE_AGENT_ENDPOINT", default_endpoint)
-    other_endpoint = os.getenv(
+    local_endpoint = os.getenv("DEMO_AGENT_ENDPOINT", "http://127.0.0.1:9001/agent/step")
+    nerve_endpoint = os.getenv("NERVE_AGENT_ENDPOINT", "")
+    deprecated_endpoint = os.getenv(
         "OTHER_AGENT_ENDPOINT",
         os.getenv("HOSTED_AGENT_ENDPOINT", "https://abracadabra.whimbean.com/agent/step"),
     )
-    agent_endpoint = default_endpoint
+    agent_endpoint = local_endpoint
 
-    nerve_health = _agent_endpoint_health(nerve_endpoint, httpx)
-    other_health = _agent_endpoint_health(other_endpoint, httpx)
-    default_health = nerve_health if agent_endpoint == nerve_endpoint else _agent_endpoint_health(agent_endpoint, httpx)
-    agent_ok = bool(default_health.get("ok"))
-    agent_mode = default_health.get("harness_mode")
-    agent_error = default_health.get("error")
+    local_health = _agent_endpoint_health(local_endpoint, httpx)
+    nerve_health = _agent_endpoint_health(nerve_endpoint, httpx) if nerve_endpoint else {"ok": False, "error": "not configured"}
+    deprecated_health = _agent_endpoint_health(deprecated_endpoint, httpx)
+    agent_ok = bool(local_health.get("ok"))
+    agent_mode = local_health.get("harness_mode")
+    agent_error = local_health.get("error")
+
+    agent_presets = [
+        {
+            "id": "local",
+            "label": "Local agent",
+            "url": local_endpoint,
+        },
+        {
+            "id": "deprecated",
+            "label": "Deprecated hosted agent",
+            "url": deprecated_endpoint,
+        },
+    ]
+    agent_options = [
+        {
+            "id": "local",
+            "label": "Local agent",
+            "description": "Run against the configured local AgentFlight provider.",
+            "endpoint": local_endpoint,
+            "mode": "external",
+            "healthy": local_health.get("ok"),
+            "harness_mode": local_health.get("harness_mode"),
+            "provider": local_health.get("provider"),
+            "service": local_health.get("service"),
+            "error": local_health.get("error"),
+        },
+        {
+            "id": "deprecated",
+            "label": "Deprecated hosted agent",
+            "description": "Run against the older hosted AgentFlight-compatible endpoint.",
+            "endpoint": deprecated_endpoint,
+            "mode": "external",
+            "healthy": deprecated_health.get("ok"),
+            "harness_mode": deprecated_health.get("harness_mode"),
+            "provider": deprecated_health.get("provider"),
+            "service": deprecated_health.get("service"),
+            "error": deprecated_health.get("error"),
+        },
+    ]
+    show_nerve = bool(nerve_endpoint) and (
+        bool(nerve_health.get("ok")) or os.getenv("SHOW_NERVE_AGENT_OPTION") == "1"
+    )
+    if show_nerve:
+        agent_presets.append(
+            {
+                "id": "nerve",
+                "label": "Nerve adapter",
+                "url": nerve_endpoint,
+            }
+        )
+        agent_options.append(
+            {
+                "id": "nerve",
+                "label": "Nerve adapter",
+                "description": "Run against the configured Nerve AgentFlight adapter.",
+                "endpoint": nerve_endpoint,
+                "mode": "external",
+                "healthy": nerve_health.get("ok"),
+                "harness_mode": nerve_health.get("harness_mode"),
+                "provider": nerve_health.get("provider"),
+                "service": nerve_health.get("service"),
+                "error": nerve_health.get("error"),
+            }
+        )
 
     scripted_fallback = not agent_ok
     return {
@@ -108,40 +189,8 @@ def improvement_lab_status():
         "agent_ok": agent_ok,
         "scripted_fallback": scripted_fallback,
         "agent_endpoint": agent_endpoint,
-        "agent_endpoint_presets": [
-            {
-                "id": "nerve",
-                "label": "Nerve",
-                "url": nerve_endpoint,
-            },
-            {
-                "id": "hosted_demo",
-                "label": "Other agent",
-                "url": other_endpoint,
-            },
-        ],
-        "agent_options": [
-            {
-                "id": "nerve",
-                "label": "Nerve",
-                "description": "Run against the configured Nerve AgentFlight adapter.",
-                "endpoint": nerve_endpoint,
-                "mode": "external",
-                "healthy": nerve_health.get("ok"),
-                "harness_mode": nerve_health.get("harness_mode"),
-                "error": nerve_health.get("error"),
-            },
-            {
-                "id": "other",
-                "label": "Other agent",
-                "description": "Use a hosted, scripted, or custom AgentFlight-compatible endpoint.",
-                "endpoint": other_endpoint,
-                "mode": "external",
-                "healthy": other_health.get("ok"),
-                "harness_mode": other_health.get("harness_mode"),
-                "error": other_health.get("error"),
-            },
-        ],
+        "agent_endpoint_presets": agent_presets,
+        "agent_options": agent_options,
         "agent_harness_mode": agent_mode if agent_ok else ("crash_test (built-in script)" if scripted_fallback else None),
         "agent_error": agent_error,
         "ready": True,
@@ -1282,17 +1331,28 @@ def create_policy_suggestion_from_incident(incident_id: str):
     from models import PolicySuggestion
     from storage import now_iso
 
+    events = production_monitor.incident_events(incident)
+    source_event = events[0] if events else None
+    args = source_event.args_redacted if source_event else {}
+    condition = {"field": "tool.capability_id", "operator": "equals", "value": incident.capability_id}
+    reason = incident.summary
+    if source_event and incident.violation_type == "missing_requirements":
+        missing = ", ".join(source_event.missing_requirements)
+        reason = f"{incident.capability_id} requires {missing or 'required evidence'}"
+        if "period" in args:
+            condition = {"field": "args.period", "operator": "equals", "value": args["period"]}
+
     suggestion = PolicySuggestion(
         suggestion_id=f"ps_{incident.incident_id}",
         source_type="production_incident",
         source_ref=incident.incident_id,
         capability_id=incident.capability_id,
-        reason=incident.summary,
-        proposed_condition={"field": "tool.capability_id", "operator": "equals", "value": incident.capability_id},
+        reason=reason,
+        proposed_condition=condition,
         proposed_decision=PolicyDecision.BLOCK,
         safe_recovery_action="route_to_human",
         build_id=incident.build_id,
-        domain_id=production_monitor.incident_events(incident)[0].domain_id if production_monitor.incident_events(incident) else "",
+        domain_id=source_event.domain_id if source_event else "",
         created_at=now_iso(),
     )
     regression_builder._store_policy_suggestion(suggestion)

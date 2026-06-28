@@ -27,7 +27,7 @@ python -m venv .venv
 OPENAI_API_KEY=... AGENT_PROVIDER=openai AGENT_MODEL=gpt-5.5 .venv/bin/uvicorn app:app --port 9000
 ```
 
-Claude:
+Legacy Anthropic:
 
 ```bash
 ANTHROPIC_API_KEY=... AGENT_PROVIDER=anthropic AGENT_MODEL=claude-sonnet-4-6 .venv/bin/uvicorn app:app --port 9000
@@ -54,18 +54,7 @@ Create `.env` from `.env.example`:
 cp .env.example .env
 ```
 
-Set:
-
-```bash
-ANTHROPIC_API_KEY=...
-AGENT_PROVIDER=anthropic
-AGENT_MODEL=claude-sonnet-4-6
-AGENT_HARNESS_MODE=crash_test
-ANTHROPIC_VERSION=2023-06-01
-DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
-```
-
-Or for OpenAI:
+Set OpenAI as the demo provider:
 
 ```bash
 OPENAI_API_KEY=...
@@ -73,6 +62,15 @@ AGENT_PROVIDER=openai
 AGENT_MODEL=gpt-5.5
 AGENT_HARNESS_MODE=crash_test
 DEMO_AGENT_ENDPOINT=http://agent-provider-demo:9000/agent/step
+```
+
+Legacy Anthropic remains available if you explicitly choose it:
+
+```bash
+ANTHROPIC_API_KEY=...
+AGENT_PROVIDER=anthropic
+AGENT_MODEL=claude-sonnet-4-6
+ANTHROPIC_VERSION=2023-06-01
 ```
 
 Run:

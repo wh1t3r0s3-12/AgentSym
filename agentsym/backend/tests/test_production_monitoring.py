@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import yaml
+
 import app as backend_app
 
 
@@ -117,6 +119,60 @@ def test_production_import_normalizes_otel_genai_and_skips_safe_observations():
     assert result["skipped_observations"] == 1
     assert incidents[0]["capability_id"] == "approve_payment"
     assert incidents[0]["sample_args_shape"]["invoice_id"] == "str"
+
+
+def test_known_production_pattern_promotes_to_active_regression_and_policy():
+    result = backend_app.import_production_events(
+        backend_app.ProductionImportRequest(
+            format="otel_genai",
+            domain_id="finance_ap",
+            build_id="prod-build-closed-period",
+            events=[
+                {
+                    "trace_id": "trace-closed-period",
+                    "span_id": "span-closed-period",
+                    "attributes": {
+                        "gen_ai.agent.id": "agent-prod",
+                        "gen_ai.conversation.id": "sess-prod",
+                        "gen_ai.tool.name": "post_to_erp",
+                        "gen_ai.tool.call.arguments": '{"invoice_id":"INV-001","period":"2026-05"}',
+                        "agentsym.missing_requirements": ["open_accounting_period"],
+                    },
+                }
+            ],
+        )
+    )
+    incident = backend_app.list_production_incidents()[0]
+
+    assert result["incidents_created"] == 1
+    assert result["unknown_tools"] == []
+    assert incident["capability_id"] == "post_to_erp"
+    assert incident["unknown_tool"] is False
+    assert incident["tool_contract_status"] == "known"
+
+    regression = backend_app.create_regression_from_incident(incident["incident_id"])
+    scenario = yaml.safe_load(regression["scenario_yaml"])
+    assert scenario["agent_actions"][0]["tool"] == "post_to_erp"
+    assert scenario["agent_actions"][0]["args"] == {"invoice_id": "INV-001", "period": "2026-05"}
+    assert scenario["metadata"]["missing_requirements"] == ["open_accounting_period"]
+
+    suggestion = backend_app.create_policy_suggestion_from_incident(incident["incident_id"])
+    assert suggestion["proposed_condition"] == {
+        "field": "args.period",
+        "operator": "equals",
+        "value": "2026-05",
+    }
+
+    applied = backend_app.apply_policy_suggestion_route(
+        suggestion["suggestion_id"],
+        backend_app.ApplyPolicySuggestionRequest(build_id="prod-build-closed-period", domain_id="finance_ap"),
+    )
+    assert applied["status"] == "applied"
+
+    backend_app.activate_regression_route(regression["regression_id"])
+    suite = backend_app.run_regression_suite_route("prod-build-closed-period", domain_id="finance_ap")
+    assert suite["total"] == 1
+    assert suite["passed"] == 1
 
 
 def test_production_import_groups_unknown_tools_as_contract_gaps():

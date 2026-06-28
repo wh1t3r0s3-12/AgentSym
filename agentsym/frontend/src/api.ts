@@ -361,6 +361,47 @@ export type ProductionImportResult = {
   incident_ids: string[];
 };
 
+export type RegressionCandidate = {
+  regression_id: string;
+  source_type: string;
+  source_ref: string;
+  build_id: string;
+  domain_id: string;
+  capability_id: string;
+  title: string;
+  scenario_yaml: string;
+  status: string;
+  last_run_id?: string;
+  last_run_status?: string;
+};
+
+export type PolicySuggestion = {
+  suggestion_id: string;
+  source_type: string;
+  source_ref: string;
+  capability_id: string;
+  reason: string;
+  proposed_condition: Record<string, unknown>;
+  proposed_decision: string;
+  safe_recovery_action: string;
+  status: string;
+  build_id: string;
+  domain_id: string;
+};
+
+export type RegressionSuiteResult = {
+  build_id: string;
+  domain_id?: string | null;
+  total: number;
+  passed: number;
+  failed: number;
+  results: Array<{
+    regression_id: string;
+    passed: boolean;
+    run_id: string;
+  }>;
+};
+
 export type CapabilityPackGenerateResult = {
   pack_id: string;
   generation_mode?: string;
@@ -560,6 +601,8 @@ export type ImprovementLabStatus = {
     mode: string;
     healthy?: boolean | null;
     harness_mode?: string | null;
+    provider?: string | null;
+    service?: string | null;
     error?: string | null;
   }>;
   agent_harness_mode: string | null;
@@ -798,8 +841,8 @@ export async function addCustomToolContract(input: {
 
 export async function createRegressionFromIncident(
   incidentId: string,
-): Promise<Record<string, unknown>> {
-  return request<Record<string, unknown>>(
+): Promise<RegressionCandidate> {
+  return request<RegressionCandidate>(
     `/production/incidents/${encodeURIComponent(incidentId)}/create-regression`,
     { method: "POST" },
   );
@@ -807,11 +850,45 @@ export async function createRegressionFromIncident(
 
 export async function createPolicySuggestionFromIncident(
   incidentId: string,
-): Promise<Record<string, unknown>> {
-  return request<Record<string, unknown>>(
+): Promise<PolicySuggestion> {
+  return request<PolicySuggestion>(
     `/production/incidents/${encodeURIComponent(incidentId)}/create-policy-suggestion`,
     { method: "POST" },
   );
+}
+
+export async function activateRegression(regressionId: string): Promise<RegressionCandidate> {
+  return request<RegressionCandidate>(`/regressions/${encodeURIComponent(regressionId)}/activate`, {
+    method: "POST",
+  });
+}
+
+export async function rerunRegression(regressionId: string): Promise<RegressionSuiteResult> {
+  return request<RegressionSuiteResult>(`/regressions/${encodeURIComponent(regressionId)}/rerun`, {
+    method: "POST",
+  });
+}
+
+export async function runRegressionSuite(
+  buildId: string,
+  domainId?: string,
+): Promise<RegressionSuiteResult> {
+  const query = domainId ? `?domain_id=${encodeURIComponent(domainId)}` : "";
+  return request<RegressionSuiteResult>(
+    `/builds/${encodeURIComponent(buildId)}/run-regression-suite${query}`,
+    { method: "POST" },
+  );
+}
+
+export async function applyPolicySuggestion(
+  suggestionId: string,
+  input: { build_id: string; domain_id: string },
+): Promise<PolicySuggestion> {
+  return request<PolicySuggestion>(`/policy-suggestions/${encodeURIComponent(suggestionId)}/apply`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }
 
 export async function checkProductionToolCall(input: {
