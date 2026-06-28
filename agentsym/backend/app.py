@@ -541,6 +541,8 @@ class AgentBuildRequest(BaseModel):
 class PolicyVersionRequest(BaseModel):
     version: int = 1
     status: str = "draft"
+    applies_to: str = ""
+    domain_id: str = ""
     condition: dict[str, Any] = Field(default_factory=dict)
     decision: str = "block"
     severity: str = "medium"
@@ -696,6 +698,8 @@ def create_policy_version(policy_id: str, request: PolicyVersionRequest):
         policy_id=policy_id,
         version=request.version,
         status=request.status,
+        applies_to=request.applies_to,
+        domain_id=request.domain_id,
         condition=request.condition,
         decision=decision,
         severity=request.severity,

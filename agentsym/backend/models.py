@@ -299,6 +299,9 @@ class PolicySuggestion(BaseModel):
     proposed_decision: PolicyDecision = PolicyDecision.BLOCK
     safe_recovery_action: str = ""
     status: str = "pending_review"
+    # Build/domain scope so the deploy gate counts only relevant suggestions.
+    build_id: str = ""
+    domain_id: str = ""
     created_at: str = ""
 
 
@@ -306,6 +309,9 @@ class PolicyVersion(BaseModel):
     policy_id: str
     version: int = 1
     status: str = "draft"
+    # Tool/capability this version applies to (needed for enforcement).
+    applies_to: str = ""
+    domain_id: str = ""
     condition: dict[str, Any] = Field(default_factory=dict)
     decision: PolicyDecision = PolicyDecision.BLOCK
     severity: str = "medium"

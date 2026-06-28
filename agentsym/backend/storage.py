@@ -410,6 +410,20 @@ def upsert_policy_version(version: PolicyVersion) -> PolicyVersion:
     return version
 
 
+def list_policy_versions(status: str | None = None, domain_id: str | None = None) -> list[PolicyVersion]:
+    ensure_db()
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT payload FROM policy_versions ORDER BY policy_id, version DESC"
+        ).fetchall()
+    versions = [PolicyVersion.model_validate(json.loads(row["payload"])) for row in rows]
+    if status:
+        versions = [v for v in versions if v.status == status]
+    if domain_id:
+        versions = [v for v in versions if not v.domain_id or v.domain_id == domain_id]
+    return versions
+
+
 def insert_production_event(event: ProductionCapabilityEvent, group_key: str = "") -> ProductionCapabilityEvent:
     ensure_db()
     if not event.created_at:

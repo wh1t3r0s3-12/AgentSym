@@ -97,6 +97,8 @@ def create_policy_suggestion_from_run(run_id: str) -> PolicySuggestion:
         proposed_condition={"field": "tool.capability_id", "operator": "equals", "value": capability_id},
         proposed_decision=PolicyDecision.BLOCK,
         safe_recovery_action="route_to_human",
+        build_id=run.build_id or "",
+        domain_id=run.domain_id,
         created_at=now_iso(),
     )
     _store_policy_suggestion(suggestion)

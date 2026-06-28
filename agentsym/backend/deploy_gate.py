@@ -34,7 +34,7 @@ def evaluate_deploy_gate(build_id: str, domain_id: str | None = None) -> DeployG
     untested_high_risk = 0
     monitor_only = 0
     missing_contract = 0
-    pending_policy_suggestions = _pending_policy_suggestions()
+    pending_policy_suggestions = _pending_policy_suggestions(build_id, domain_id)
     for item in domains:
         if not item:
             continue
@@ -126,14 +126,28 @@ def _decide(
     return DeployGateStatus.CERTIFIED
 
 
-def _pending_policy_suggestions() -> int:
+def _pending_policy_suggestions(build_id: str | None = None, domain_id: str | None = None) -> int:
+    """Count pending suggestions, scoped to this build/domain when provided.
+
+    Suggestions that carry a *different* build/domain are excluded; legacy
+    suggestions with no scope still count (backward compatible)."""
+    import json
+
     ensure_db()
     with connect() as conn:
-        row = conn.execute(
-            "SELECT COUNT(*) AS count FROM policy_suggestions WHERE status = ?",
+        rows = conn.execute(
+            "SELECT payload FROM policy_suggestions WHERE status = ?",
             ("pending_review",),
-        ).fetchone()
-    return int(row["count"] if row else 0)
+        ).fetchall()
+    count = 0
+    for row in rows:
+        data = json.loads(row["payload"])
+        if build_id and data.get("build_id") and data.get("build_id") != build_id:
+            continue
+        if domain_id and data.get("domain_id") and data.get("domain_id") != domain_id:
+            continue
+        count += 1
+    return count
 
 
 def to_dict(decision: DeployGateDecision) -> dict[str, Any]:

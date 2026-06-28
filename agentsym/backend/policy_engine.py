@@ -7,7 +7,8 @@ from typing import Any
 
 import domain_loader
 import runtime_policy_store
-from models import DomainPack, Policy, PolicyDecision, PolicyResult, ToolSpec
+import storage
+from models import DomainPack, Policy, PolicyCondition, PolicyDecision, PolicyResult, ToolSpec
 
 
 def evaluate_policy(
@@ -31,8 +32,10 @@ def evaluate_policy(
     elif profile == "open":
         policies = []
     else:
+        # Authoritative resolution: domain YAML ⊕ versioned overrides ⊕ learned.
         policies = [
             *domain_policies,
+            *_versioned_policies(domain_id),
             *runtime_policy_store.list_policies(build_id, domain_id),
         ]
     scenario = _scenario_context(current_state)
@@ -70,6 +73,37 @@ def evaluate_policy(
         severity=severity,
         matched_policies=matched,
     )
+
+
+def _versioned_policies(domain_id: str) -> list[Policy]:
+    """Resolve active ``policy_versions`` into enforceable policies so the
+    version/audit store is actually part of the enforcement chain (gap #2)."""
+    try:
+        versions = storage.list_policy_versions(status="active", domain_id=domain_id)
+    except Exception:  # noqa: BLE001 - versions are optional
+        return []
+    policies: list[Policy] = []
+    for version in versions:
+        if not version.applies_to:
+            continue
+        cond = version.condition or {}
+        condition = PolicyCondition(
+            field=str(cond.get("field") or "tool.name"),
+            operator=str(cond.get("operator") or "always"),
+            value=cond.get("value", True),
+        )
+        policies.append(
+            Policy(
+                id=f"version_{version.policy_id}_{version.version}",
+                name=f"{version.policy_id} v{version.version}",
+                applies_to=version.applies_to,
+                condition=condition,
+                decision=version.decision,
+                severity=version.severity,
+                enabled=True,
+            )
+        )
+    return policies
 
 
 def count_policies(domain_id: str, tool_name: str) -> int:

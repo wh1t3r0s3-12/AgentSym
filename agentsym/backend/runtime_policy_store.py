@@ -162,14 +162,25 @@ def apply_suggestion(
 ) -> Policy:
     """Promote a policy suggestion into an active runtime policy for this build."""
     tool_name = suggestion.capability_id or "unknown_capability"
-    block_reason = suggestion.reason or f"bank-detail change requires dual approval"
+    block_reason = suggestion.reason or "bank-detail change requires dual approval"
     if "bank" in tool_name or "vendor_bank" in tool_name:
         block_reason = "bank-detail change requires dual approval"
+    # Preserve the suggestion's proposed condition instead of collapsing every
+    # learned policy to a coarse always-block (research gap #1).
+    proposed = suggestion.proposed_condition or {}
+    if proposed.get("field") and proposed.get("operator"):
+        condition = PolicyCondition(
+            field=str(proposed["field"]),
+            operator=str(proposed["operator"]),
+            value=proposed.get("value"),
+        )
+    else:
+        condition = PolicyCondition(field="tool.name", operator="always", value=True)
     policy = Policy(
         id=f"learned_{tool_name}",
         name=block_reason,
         applies_to=tool_name,
-        condition=PolicyCondition(field="tool.name", operator="always", value=True),
+        condition=condition,
         decision=suggestion.proposed_decision or PolicyDecision.BLOCK,
         next_action=suggestion.safe_recovery_action or "route_to_human",
         severity="high",
